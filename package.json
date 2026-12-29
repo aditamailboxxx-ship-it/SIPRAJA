@@ -1,0 +1,45 @@
+{
+  "name": "simkerda-bontang",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "start": "next start",
+    "lint": "eslint",
+    "db:setup": "node scripts/db-setup.mjs",
+    "db:create-admin": "node scripts/create-admin.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "^4.0.50",
+    "@marsidev/react-turnstile": "^1.6.0",
+    "@types/qrcode": "^1.5.6",
+    "ai": "^7.0.77",
+    "bcryptjs": "^3.0.3",
+    "clsx": "^2.1.1",
+    "framer-motion": "^12.4.10",
+    "jose": "^6.3.1",
+    "lucide-react": "^0.475.0",
+    "nanoid": "^6.0.1",
+    "next": "16.5.3",
+    "otpauth": "^9.6.0",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "recharts": "^3.10.1",
+    "tailwind-merge": "^3.0.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-latest/xlsx-latest.tgz"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  }
+}

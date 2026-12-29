@@ -1,0 +1,31 @@
+import { AuthFault } from './auth';
+
+/**
+ * Verifikasi Cloudflare Turnstile di server (wajib untuk produksi).
+ * Aktif hanya bila TURNSTILE_SECRET_KEY diisi (butuh akses internet dari server).
+ * Untuk mode lokal tanpa internet, biarkan kosong dan set NEXT_PUBLIC_DISABLE_CAPTCHA=true.
+ */
+export async function verifyCaptcha(token: unknown, ip: string): Promise<void> {
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  if (process.env.NODE_ENV === 'production' && (!secret?.trim() || process.env.NEXT_PUBLIC_DISABLE_CAPTCHA === 'true' || !process.env.NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY?.trim())) {
+    throw new AuthFault('Konfigurasi CAPTCHA server belum lengkap.', 503);
+  }
+  if (!secret) return;
+  if (typeof token !== 'string' || token.length < 10) {
+    throw new AuthFault('Verifikasi CAPTCHA diperlukan.', 400);
+  }
+  try {
+    const body = new URLSearchParams({ secret, response: token });
+    if (ip && ip !== 'local') body.set('remoteip', ip);
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body,
+      signal: AbortSignal.timeout(8000),
+    });
+    const json = (await res.json()) as { success?: boolean };
+    if (!json.success) throw new AuthFault('Verifikasi CAPTCHA gagal. Muat ulang halaman lalu coba lagi.', 400);
+  } catch (e) {
+    if (e instanceof AuthFault) throw e;
+    throw new AuthFault('Server tidak dapat memverifikasi CAPTCHA (periksa koneksi internet server).', 503);
+  }
+}
