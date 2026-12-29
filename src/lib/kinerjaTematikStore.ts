@@ -1,5 +1,5 @@
 import { supabase } from './db';
-import { getAvailableYearsUntilCurrent } from './dateUtils';
+import { reportingYear, getAvailableYearsUntilCurrent } from './dateUtils';
 
 export interface KinerjaTematikItem {
   id: string;
@@ -614,7 +614,7 @@ export async function saveDokumenPK(doc: DokumenPerjanjianKinerja): Promise<{ su
       kelurahan_nama: isCamat ? null : doc.kelurahan,
       ada_nomor_dokumen: hasNomor,
       nomor_dokumen: hasNomor ? doc.nomor_dokumen : null,
-      tahun: Number(doc.tahun) || 2026,
+      tahun: Number(doc.tahun) || reportingYear(),
       file_url: doc.file_url,
       pihak_kesatu_jabatan: doc.pihak_pertama?.jabatan || (isCamat ? `Camat ${doc.kecamatan}` : `Lurah ${doc.kelurahan}`),
       pihak_kesatu_nama: doc.pihak_pertama?.nama || '-',

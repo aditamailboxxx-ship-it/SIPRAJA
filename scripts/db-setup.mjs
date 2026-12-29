@@ -101,6 +101,7 @@ try {
   await client.query(sql('03_admin_roles.sql'));
   await client.query(sql('04_google.sql'));
   await client.query(sql('05_security.sql'));
+  await client.query(sql('06_periods.sql'));
 
   const storageDir = path.resolve(ROOT, process.env.STORAGE_DIR || './storage-data');
   fs.mkdirSync(storageDir, { recursive: true });

@@ -1,5 +1,6 @@
 'use client';
 
+import { reportingYear } from '@/lib/dateUtils';
 import React from 'react';
 import Link from 'next/link';
 import { APP_CONFIG, NAV_LINKS, LEGAL_FOUNDATIONS } from '@/data/config';
@@ -117,7 +118,7 @@ export const Footer: React.FC = () => {
         {/* Bottom Bar */}
         <div className="mt-12 pt-6 border-t border-white/10 flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
           <p className="text-xs text-slate-400">
-            &copy; 2026 Bagian Pemerintahan Sekretariat Daerah Kota Bontang, developed by{' '}
+            &copy; {reportingYear()} Bagian Pemerintahan Sekretariat Daerah Kota Bontang, developed by{' '}
             <a
               href="https://instagram.com/aditamawhyuu"
               target="_blank"

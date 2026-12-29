@@ -1,5 +1,6 @@
 'use client';
 
+import { reportingYear } from '@/lib/dateUtils';
 import { supabase } from '@/lib/db';
 import * as XLSX from 'xlsx';
 import { getSimkerdaSession, isSuperAdminRole } from '@/lib/simkerdaAuth';
@@ -766,7 +767,7 @@ export function getStatusBadge(status: FasilitasiStatus): {
 }
 
 export function generateTicketNumber(serviceId: FasilitasiServiceId, count: number): string {
-  const year = new Date().getFullYear();
+  const year = reportingYear();
   const month = String(new Date().getMonth() + 1).padStart(2, '0');
   const seq = String(count + 1).padStart(3, '0');
   return `FAS/${year}/${month}/S${serviceId}-${seq}`;

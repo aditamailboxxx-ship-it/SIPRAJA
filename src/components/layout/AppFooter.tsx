@@ -1,10 +1,11 @@
+import { reportingYear } from '@/lib/dateUtils';
 import React from 'react';
 
 export default function AppFooter({ landing = false }: { landing?: boolean }) {
   return (
     <footer className={landing ? 'w-full px-5 py-4 text-center text-xs text-white/80' : 'w-full py-4 text-center text-xs text-slate-400 border-t border-slate-800/60 bg-transparent'}>
       <p>
-        &copy; {landing ? new Date().getFullYear() : 2026} Bagian Pemerintahan Sekretariat Daerah Kota Bontang, developed by{' '}
+        &copy; {reportingYear()} Bagian Pemerintahan Sekretariat Daerah Kota Bontang, developed by{' '}
         <a
           href="https://instagram.com/aditamawhyuu"
           target="_blank"

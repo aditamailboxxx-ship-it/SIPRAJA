@@ -1,5 +1,6 @@
 'use client';
 
+import { reportingYear } from '@/lib/dateUtils';
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -52,7 +53,7 @@ export default function AdminSettingsAuditPage() {
   // Date Range Filter States
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
-  const [activeDatePreset, setActiveDatePreset] = useState<'ALL' | 'TODAY' | 'LAST_7_DAYS' | 'THIS_MONTH' | 'YEAR_2026' | 'CUSTOM'>('ALL');
+  const [activeDatePreset, setActiveDatePreset] = useState<'ALL' | 'TODAY' | 'LAST_7_DAYS' | 'THIS_MONTH' | 'CURRENT_YEAR' | 'CUSTOM'>('ALL');
 
   // Check role authorization on mount
   useEffect(() => {
@@ -92,7 +93,7 @@ export default function AdminSettingsAuditPage() {
   };
 
   // Preset Handlers
-  const handlePresetSelect = (preset: 'ALL' | 'TODAY' | 'LAST_7_DAYS' | 'THIS_MONTH' | 'YEAR_2026') => {
+  const handlePresetSelect = (preset: 'ALL' | 'TODAY' | 'LAST_7_DAYS' | 'THIS_MONTH' | 'CURRENT_YEAR') => {
     const now = new Date();
     setActiveDatePreset(preset);
 
@@ -120,9 +121,9 @@ export default function AdminSettingsAuditPage() {
         setEndDate(formatDateStr(now));
         break;
       }
-      case 'YEAR_2026':
-        setStartDate('2026-01-01');
-        setEndDate('2026-12-31');
+      case 'CURRENT_YEAR':
+        setStartDate(reportingYear()+'-01-01');
+        setEndDate(reportingYear()+'-12-31');
         break;
     }
   };
@@ -514,14 +515,14 @@ export default function AdminSettingsAuditPage() {
 
               <button
                 type="button"
-                onClick={() => handlePresetSelect('YEAR_2026')}
+                onClick={() => handlePresetSelect('CURRENT_YEAR')}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeDatePreset === 'YEAR_2026'
+                  activeDatePreset === 'CURRENT_YEAR'
                     ? 'bg-[#D4AF37] text-[#0A2540] font-black shadow-md'
                     : 'bg-[#071526] text-slate-300 hover:text-white border border-white/10 hover:border-[#D4AF37]/40'
                 }`}
               >
-                Tahun 2026
+                Tahun {reportingYear()}
               </button>
             </div>
 

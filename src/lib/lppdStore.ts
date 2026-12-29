@@ -288,7 +288,7 @@ export async function fetchLppdDataFromSupabase(): Promise<{
 
     if (error) {
       console.warn('Supabase fetch otda_lppd_records notice:', error.message);
-      return { ikk: [], macro: INITIAL_MACRO_INDICATORS };
+      throw new Error(error.message);
     }
 
     if (data && Array.isArray(data)) {
@@ -315,22 +315,22 @@ export async function fetchLppdDataFromSupabase(): Promise<{
 
           const rawRecord: IkkRecord = {
             id: row.id,
-            tahun: det.tahun || (row.tahun ? Number(row.tahun) : 2026),
+            tahun: Number(row.tahun ?? det.tahun ?? 2026),
             kategoriUrusan: det.kategoriUrusan || row.kategori_urusan || 'Urusan Pemerintahan Wajib Berkaitan Pelayanan Dasar',
             urusan: row.urusan || det.urusan || '',
             triwulan: parsedTw,
             noIkk: row.kode || det.noIkk || row.nama,
             namaIkk: row.nama || det.namaIkk || '',
             param1Nama: det.param1Nama || '',
-            param1Nilai: det.param1Nilai ?? 0,
+            param1Nilai: row.pembilang ?? det.param1Nilai ?? 0,
             param2Nama: det.param2Nama || '',
-            param2Nilai: det.param2Nilai ?? 1,
-            capaianPercent: row.realisasi_2026 ?? det.capaianPercent ?? 0,
+            param2Nilai: row.penyebut ?? det.param2Nilai ?? 0,
+            capaianPercent: row.capaian ?? det.capaianPercent ?? row.realisasi_2026 ?? 0,
             satuan: row.satuan || det.satuan || '%',
             dataDukung: det.dataDukung || '',
             dataDukungUrl: det.dataDukungUrl || '',
             permasalahan: det.permasalahan || '',
-            diperbarui: det.diperbarui || new Date().toISOString().split('T')[0],
+            diperbarui: det.diperbarui ?? '',
             statusApip: det.statusApip || 'DRAFT',
             opdPengampu: row.opd_pengampu || det.opdPengampu || '',
             opdId: det.opdId || row.opd_id || undefined,
@@ -348,8 +348,7 @@ export async function fetchLppdDataFromSupabase(): Promise<{
     }
     return { ikk: [], macro: INITIAL_MACRO_INDICATORS };
   } catch (err) {
-    console.error('Error fetching LPPD records from Supabase:', err);
-    return { ikk: [], macro: INITIAL_MACRO_INDICATORS };
+    throw err;
   }
 }
 
@@ -380,103 +379,36 @@ export const getValidFileUrl = async (rawUrlOrPath: string): Promise<string> => 
   return otdaData?.signedUrl || rawUrlOrPath;
 };
 
-export async function saveIkkRecordToSupabase(rec: IkkRecord): Promise<{ success: boolean; error?: string }> {
-  try {
-    const normalized = normalizeIkkOpd(rec);
-    const payload = {
-      id: normalized.id,
-      record_type: 'IKK',
-      nama: normalized.namaIkk,
-      kode: normalized.noIkk,
-      urusan: normalized.urusan,
-      opd_pengampu: normalized.opdPengampu,
-      rumus: `${normalized.param1Nama} / ${normalized.param2Nama}`,
-      definisi: normalized.namaIkk,
-      target_2026: normalized.param2Nilai,
-      realisasi_2026: normalized.capaianPercent,
-      satuan: normalized.satuan,
-      status_validasi: normalized.statusApip === 'DISETUJUI' ? 'Terverifikasi' : 'Proses Verifikasi',
-      details: {
-        ...normalized,
-        opdId: normalized.opdId
-      },
-      updated_at: new Date().toISOString()
-    };
-
-    const { error } = await supabase
-      .from('otda_lppd_records')
-      .upsert(payload, { onConflict: 'id' });
-
-    if (error) {
-      console.error('[LPPD Supabase Upsert IKK Error]:', error.message, error);
-      const isRlsError = error.message?.toLowerCase().includes('row-level security') || error.message?.toLowerCase().includes('permission denied');
-      const userMessage = isRlsError
-        ? 'Anda tidak memiliki hak akses (RLS) untuk memodifikasi capaian IKK ini.'
-        : error.message;
-      return { success: false, error: userMessage };
-    }
-    return { success: true };
-  } catch (err: any) {
-    console.error('[LPPD Supabase Save IKK Exception]:', err);
-    return { success: false, error: err?.message || 'Gagal menyimpan ke Supabase' };
-  }
+function ikkPayload(record: IkkRecord) {
+  const rec = normalizeIkkOpd(record);
+  const { id, ...details } = rec;
+  return {
+    record_type:'IKK', nama:rec.namaIkk, kode:rec.noIkk.trim(), urusan:rec.urusan,
+    opd_pengampu:rec.opdPengampu, rumus:rec.param1Nama+' / '+rec.param2Nama,
+    definisi:rec.namaIkk, satuan:rec.satuan, details,
+    status_validasi: rec.statusApip==='DISETUJUI' ? 'Terverifikasi' : 'Proses Verifikasi',
+    updated_at:new Date().toISOString()
+  };
 }
 
-export async function batchUpsertIkkRecordsToSupabase(records: IkkRecord[]): Promise<{ success: boolean; error?: string }> {
-  try {
-    if (!records || records.length === 0) return { success: true };
+export async function saveIkkRecordToSupabase(rec:IkkRecord, editing:boolean) {
+  const table = supabase.from('otda_lppd_records');
+  const payload = ikkPayload(rec);
+  const query = editing ? table.update(payload).eq('id',rec.id).eq('tahun',rec.tahun) : table.insert(payload);
+  const {error,data} = await query.select('id').single();
+  if (error || !data) return {success:false,error:error?.code==='23505'
+    ? 'IKK untuk tahun, triwulan, kode, dan OPD tersebut sudah ada.'
+    : error?.message || 'Data tidak tersimpan. Periksa izin dan tahun.'};
+  return {success:true};
+}
 
-    const payloads = records.map(r => normalizeIkkOpd(r)).map(rec => ({
-      id: rec.id,
-      record_type: 'IKK',
-      nama: rec.namaIkk,
-      kode: rec.noIkk,
-      urusan: rec.urusan,
-      opd_pengampu: rec.opdPengampu,
-      rumus: `${rec.param1Nama} / ${rec.param2Nama}`,
-      definisi: rec.namaIkk,
-      target_2026: rec.param2Nilai,
-      realisasi_2026: rec.capaianPercent,
-      satuan: rec.satuan,
-      status_validasi: rec.statusApip === 'DISETUJUI' ? 'Terverifikasi' : 'Proses Verifikasi',
-      details: {
-        ...rec,
-        opdId: rec.opdId
-      },
-      updated_at: new Date().toISOString()
-    }));
-
-    const errors: string[] = [];
-
-    for (let i = 0; i < payloads.length; i += 30) {
-      const chunk = payloads.slice(i, i + 30);
-      const { error } = await supabase
-        .from('otda_lppd_records')
-        .upsert(chunk, { onConflict: 'id' });
-
-      if (error) {
-        console.error('[Batch Upsert IKK Chunk Error]:', error.message, error);
-        const isRlsError = error.message?.toLowerCase().includes('row-level security') || error.message?.toLowerCase().includes('permission denied');
-        const userMessage = isRlsError
-          ? 'Anda tidak memiliki hak akses (RLS) untuk memodifikasi capaian IKK ini.'
-          : error.message;
-        errors.push(userMessage);
-      }
-    }
-
-    if (errors.length > 0) {
-      const uniqueErrors = Array.from(new Set(errors));
-      return { 
-        success: false, 
-        error: uniqueErrors.join('; ') 
-      };
-    }
-
-    return { success: true };
-  } catch (err: any) {
-    console.error('[Batch Upsert IKK Exception]:', err);
-    return { success: false, error: err?.message || 'Gagal menyimpan batch ke Supabase' };
-  }
+export async function batchUpsertIkkRecordsToSupabase(records:IkkRecord[]) {
+  // Satu statement supaya kegagalan membatalkan seluruh impor. ID lama tetap dipakai.
+  if (!records.length || records.length>5000) return {success:false,error:'Impor memerlukan 1 hingga 5.000 baris termasuk semua triwulan.'};
+  const {error,data}=await supabase.from('otda_lppd_records')
+    .upsert(records.map(ikkPayload),{onConflict:'tahun,triwulan,kode_ikk,opd_id'}).select('id');
+  if(error || data?.length!==records.length) return {success:false,error:error?.message || 'Jumlah data tersimpan tidak sesuai.'};
+  return {success:true};
 }
 
 export async function deleteIkkRecordFromSupabase(id: string): Promise<{ success: boolean; error?: string }> {
@@ -484,7 +416,7 @@ export async function deleteIkkRecordFromSupabase(id: string): Promise<{ success
     const { error } = await supabase
       .from('otda_lppd_records')
       .delete()
-      .eq('id', id);
+      .eq('id', id).eq('record_type','IKK').select('id').single();
 
     if (error) {
       console.error('[LPPD Supabase Delete IKK Error]:', error.message, error);
@@ -533,21 +465,12 @@ export async function savePerformanceDocsToSupabase(year: number, docs: Performa
 }
 
 export async function fetchPerformanceDocsFromSupabase(year: number): Promise<PerformanceDoc[] | null> {
-  try {
-    const { data, error } = await supabase
-      .from('otda_lppd_records')
-      .select('*')
-      .eq('id', `otda_performance_docs_${year}`)
-      .single();
-
-    if (error || !data) return null;
-    if (data.details && Array.isArray(data.details.documents)) {
-      return data.details.documents as PerformanceDoc[];
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  const {data,error}=await supabase.from('otda_lppd_records').select('*')
+    .eq('id', 'otda_performance_docs_'+year).maybeSingle();
+  if(error) throw error;
+  if(!data) return null;
+  if(!Array.isArray(data.details?.documents)) throw new Error('Data dokumen tidak valid');
+  return data.details.documents as PerformanceDoc[];
 }
 
 export async function saveMacroIndicatorsToSupabase(macros: Record<string, MacroIndicatorItem>): Promise<{ success: boolean; error?: string }> {

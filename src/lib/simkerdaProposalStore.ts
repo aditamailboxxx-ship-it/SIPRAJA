@@ -775,6 +775,7 @@ export const URUSAN_PEMERINTAHAN_LIST: string[] = [
   "Pembinaan Warga Binaan"
 ];
 
+import { reportingYear } from '@/lib/dateUtils';
 import { supabase } from './db';
 import { isSuperAdminRole, isTkksdRole, AppRole, getSimkerdaSession } from './simkerdaAuth';
 
@@ -1013,7 +1014,7 @@ export async function fetchProposalsFromSupabase(userRole?: AppRole | string): P
 }
 
 export function generateRegistrationNumber(category: string = 'KSDPK', _count: number = 0): string {
-  const year = new Date().getFullYear() || 2026;
+  const year = reportingYear();
   const isKsdd = category.toUpperCase().includes('KSDD');
   const prefix = isKsdd ? 'KSDD' : 'KSDPK';
   // 5 Digit Random Integer (10000 s/d 99999)

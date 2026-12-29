@@ -1,5 +1,6 @@
 'use client';
 
+import { reportingYear } from '@/lib/dateUtils';
 import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -92,12 +93,12 @@ export default function KinerjaTematikPage() {
   // Wilayah Selection State
   const [selectedKecamatan, setSelectedKecamatan] = useState<string>('Kecamatan Bontang Utara');
   const [selectedKelurahan, setSelectedKelurahan] = useState<string>('Guntung');
-  const [selectedYear, setSelectedYear] = useState<number>(2026);
+  const [selectedYear, setSelectedYear] = useState<number>(reportingYear());
   const [selectedPeriode, setSelectedPeriode] = useState<'Semester I' | 'Semester II'>('Semester I');
   const [sidebarWilayahSearch, setSidebarWilayahSearch] = useState<string>('');
 
   // PK Document Filter State
-  const [docYearFilter, setDocYearFilter] = useState<number>(2026);
+  const [docYearFilter, setDocYearFilter] = useState<number>(reportingYear());
 
   // Database State
   const [db, setDb] = useState<Record<string, KinerjaTematikRecord>>({});
@@ -163,7 +164,7 @@ export default function KinerjaTematikPage() {
     id: '',
     has_nomor: 'Ada',
     nomor_dokumen: '',
-    tahun: 2026,
+    tahun: reportingYear(),
     kecamatan: '',
     kelurahan: '',
     file_url: '',
@@ -191,7 +192,7 @@ export default function KinerjaTematikPage() {
   }>({
     has_nomor: 'Ada',
     nomor_dokumen: '',
-    tahun: 2026,
+    tahun: reportingYear(),
     file_url: '',
     pihak_kesatu_type: 'Lurah',
     pihak_kesatu_nama: '',
@@ -443,7 +444,7 @@ export default function KinerjaTematikPage() {
         .select('id')
         .eq('kecamatan_nama', selectedKecamatan)
         .eq('kelurahan_nama', selectedKelurahan)
-        .eq('tahun', selectedYear || 2026)
+        .eq('tahun', selectedYear || reportingYear())
         .eq('indikator_kinerja', editingItem.indikator)
         .maybeSingle();
 
@@ -464,7 +465,7 @@ export default function KinerjaTematikPage() {
         link_dokumen_dukung: editForm.data_dukung_url || '',
         status_verifikasi: editForm.status_verifikasi === 'Terverifikasi' ? 'TERVERIFIKASI' : 'MENUNGGU',
         catatan_verifikator: editForm.catatan_verifikasi || '',
-        tahun: selectedYear || 2026,
+        tahun: selectedYear || reportingYear(),
         updated_at: new Date().toISOString()
       };
 
@@ -533,7 +534,7 @@ export default function KinerjaTematikPage() {
         .select('id')
         .eq('kecamatan_nama', selectedKecamatan)
         .eq('kelurahan_nama', selectedKelurahan)
-        .eq('tahun', selectedYear || 2026)
+        .eq('tahun', selectedYear || reportingYear())
         .eq('indikator_kinerja', verifyingItem.indikator)
         .maybeSingle();
 
@@ -644,7 +645,7 @@ export default function KinerjaTematikPage() {
             kelurahan_nama: isCamatLevel ? null : effectiveKel,
             ada_nomor_dokumen: hasNomor,
             nomor_dokumen: hasNomor ? uploadDocForm.nomor_dokumen.trim() : null,
-            tahun: Number(uploadDocForm.tahun) || 2026,
+            tahun: Number(uploadDocForm.tahun) || reportingYear(),
             file_url: uploadDocForm.file_url.trim(),
             pihak_kesatu_jabatan: p1Jabatan,
             pihak_kesatu_nama: uploadDocForm.pihak_kesatu_nama.trim() || p1Jabatan,
@@ -665,7 +666,7 @@ export default function KinerjaTematikPage() {
         setUploadDocForm({
           has_nomor: 'Ada',
           nomor_dokumen: '',
-          tahun: 2026,
+          tahun: reportingYear(),
           file_url: '',
           pihak_kesatu_type: 'Lurah',
           pihak_kesatu_nama: '',
@@ -697,7 +698,7 @@ export default function KinerjaTematikPage() {
       id: doc.id,
       has_nomor: hasNomorVal,
       nomor_dokumen: hasNomorVal === 'Ada' ? doc.nomor_dokumen : '',
-      tahun: doc.tahun || 2026,
+      tahun: doc.tahun || reportingYear(),
       kecamatan: doc.kecamatan,
       kelurahan: doc.kelurahan,
       file_url: doc.file_url || '',
@@ -733,7 +734,7 @@ export default function KinerjaTematikPage() {
 
       const updatedDoc: DokumenPerjanjianKinerja = {
         id: editDocForm.id || editingDoc.id,
-        tahun: Number(editDocForm.tahun) || 2026,
+        tahun: Number(editDocForm.tahun) || reportingYear(),
         kecamatan: editDocForm.kecamatan || editingDoc.kecamatan,
         kelurahan: editDocForm.kelurahan || editingDoc.kelurahan,
         nomor_dokumen: finalNomor,
@@ -768,7 +769,7 @@ export default function KinerjaTematikPage() {
           kelurahan_nama: editDocForm.pihak_kesatu_type === 'Camat' ? null : (editDocForm.kelurahan || editingDoc.kelurahan),
           ada_nomor_dokumen: hasNomor,
           nomor_dokumen: hasNomor ? finalNomor : null,
-          tahun: Number(editDocForm.tahun) || 2026,
+          tahun: Number(editDocForm.tahun) || reportingYear(),
           file_url: editDocForm.file_url,
           pihak_kesatu_jabatan: p1Jabatan,
           pihak_kesatu_nama: editDocForm.pihak_kesatu_nama || '-',
@@ -1111,7 +1112,7 @@ export default function KinerjaTematikPage() {
           {/* Sidebar Footer Info */}
           <div className="pt-3 border-t border-white/10 text-center text-[10px] text-slate-500">
             <p>Bagian Administrasi Pemerintahan</p>
-            <p>Setda Kota Bontang &copy; 2026</p>
+            <p>Setda Kota Bontang &copy; {reportingYear()}</p>
           </div>
         </aside>
 

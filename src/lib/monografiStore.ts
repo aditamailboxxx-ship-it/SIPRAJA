@@ -1,5 +1,6 @@
 'use client';
 
+import { reportingYear } from '@/lib/dateUtils';
 import * as XLSX from 'xlsx';
 import { supabase } from '@/lib/db';
 
@@ -445,7 +446,7 @@ export function createDefaultMonografiRecord(
     pos_hutan_lindung_count: 0,
 
     periode_semester: 'Semester I',
-    tahun_anggaran: 2026,
+    tahun_anggaran: reportingYear(),
     status: 'draf',
     catatan_verifikator: '',
     tanggal_pengiriman: '',
@@ -601,7 +602,7 @@ export function computeAggregatedMonografiRecord(
   db: Record<string, MonografiRecord>,
   scope: 'KOTA_BONTANG' | 'KEC_BONTANG_SELATAN' | 'KEC_BONTANG_UTARA' | 'KEC_BONTANG_BARAT',
   semester: 'Semester I' | 'Semester II' = 'Semester I',
-  year: number = 2026
+  year: number = reportingYear()
 ): MonografiRecord {
   let targetKelurahans: string[] = [];
   let titleName = '';
@@ -977,7 +978,7 @@ function mapRowToMonografiRecord(row: any): MonografiRecord {
     operasi_penertiban_count: det.operasi_penertiban_count ?? base.operasi_penertiban_count,
     kejadian_kriminal: det.kejadian_kriminal || base.kejadian_kriminal,
     periode_semester: row.periode_semester || det.periode_semester || base.periode_semester || 'Semester I',
-    tahun_anggaran: row.tahun_anggaran ? Number(row.tahun_anggaran) : (det.tahun_anggaran ? Number(det.tahun_anggaran) : base.tahun_anggaran || 2026),
+    tahun_anggaran: row.tahun_anggaran ? Number(row.tahun_anggaran) : (det.tahun_anggaran ? Number(det.tahun_anggaran) : 2026),
     status: (row.status || det.status || 'draf') as MonografiStatus,
     catatan_verifikator: row.catatan_verifikator || det.catatan_verifikator || '',
     tanggal_pengiriman: row.tanggal_pengiriman || det.tanggal_pengiriman || row.updated_at || det.updated_at || '',
@@ -989,7 +990,7 @@ function mapRowToMonografiRecord(row: any): MonografiRecord {
  * Fetch all Monografi records from Supabase public.monografi_records table filtered by year & semester.
  */
 export async function fetchAllMonografiFromSupabase(
-  year: number = 2026,
+  year: number = reportingYear(),
   semester: string = 'Semester I'
 ): Promise<Record<string, MonografiRecord>> {
   try {
@@ -1029,6 +1030,7 @@ export async function fetchAllMonografiFromSupabase(
       const fallbackQuery = await supabase.from('monografi_records').select('*');
       if (fallbackQuery.data && Array.isArray(fallbackQuery.data)) {
         fallbackQuery.data.forEach((row: any) => {
+          if (row.nama?.includes('___') || Number(row.tahun_anggaran??2026)!==2026 || (row.periode_semester && row.periode_semester!==semester)) return;
           const cleanName = row.details?.nama_kelurahan || extractCleanKelurahanName(row.nama || row.nama_kelurahan || row.subdistrict_name);
           if (cleanName) {
             result[cleanName] = mapRowToMonografiRecord(row);
@@ -1049,7 +1051,7 @@ export async function fetchAllMonografiFromSupabase(
  */
 export async function fetchKelurahanMonografi(
   namaKelurahan: string,
-  year: number = 2026,
+  year: number = reportingYear(),
   semester: string = 'Semester I'
 ): Promise<MonografiRecord> {
   try {
@@ -1057,7 +1059,7 @@ export async function fetchKelurahanMonografi(
     const { data, error } = await supabase
       .from('monografi_records')
       .select('*')
-      .in('nama', [storageKey, namaKelurahan])
+      .in('nama', year===2026 && semester==='Semester I' ? [storageKey,namaKelurahan] : [storageKey])
       .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -1069,7 +1071,7 @@ export async function fetchKelurahanMonografi(
     console.error(`Failed to fetch kelurahan ${namaKelurahan} from Supabase:`, err);
   }
 
-  return INITIAL_ALL_KELURAHAN_DATA[namaKelurahan] || createDefaultMonografiRecord(namaKelurahan, 'Bontang Selatan', { periode_semester: semester as any, tahun_anggaran: year });
+  return createDefaultMonografiRecord(namaKelurahan, INITIAL_ALL_KELURAHAN_DATA[namaKelurahan]?.kecamatan || 'Bontang Selatan', { periode_semester: semester as any, tahun_anggaran: year });
 }
 
 /**
@@ -1088,7 +1090,7 @@ export async function saveMonografiToSupabase(
     const level: 'kota' | 'kecamatan' | 'kelurahan' = isCity ? 'kota' : isKecamatan ? 'kecamatan' : 'kelurahan';
     const districtName = isCity ? 'Kota Bontang' : (record.kecamatan || cleanKelName);
     const subdistrictName = cleanKelName;
-    const year = record.tahun_anggaran || targetYear || 2026;
+    const year = record.tahun_anggaran || targetYear || reportingYear();
     const semester = record.periode_semester || targetSemester || 'Semester I';
 
     // Unique primary key composite per period: e.g. "Api-Api___2026___Semester_I"
@@ -1202,7 +1204,7 @@ export async function updateMonografiStatus(
   kelurahanName: string,
   newStatus: MonografiStatus,
   catatanVerifikator: string = '',
-  targetYear: number = 2026,
+  targetYear: number = reportingYear(),
   targetSemester: 'Semester I' | 'Semester II' = 'Semester I',
   existingRecord?: MonografiRecord
 ): Promise<{ success: boolean; updatedRecord?: MonografiRecord; error?: string }> {
@@ -1249,7 +1251,7 @@ export function exportMonografiToExcel(record: MonografiRecord, fullDb?: Record<
   try {
     const kelurahanName = record?.nama_kelurahan || 'Kota_Bontang';
     const selectedSemester = record?.periode_semester || 'Semester I';
-    const selectedYear = record?.tahun_anggaran || 2026;
+    const selectedYear = record?.tahun_anggaran || reportingYear();
     const dbSource = fullDb || INITIAL_ALL_KELURAHAN_DATA;
 
     const isCity = kelurahanName === 'Kota Bontang' || kelurahanName === 'KOTA_BONTANG';

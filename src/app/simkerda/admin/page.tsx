@@ -1,5 +1,6 @@
 'use client';
 
+import { reportingYear } from '@/lib/dateUtils';
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -150,7 +151,7 @@ export default function AdminSimkerdaPage() {
   const [monevList, setMonevList] = useState<SimkerdaMonevDoc[]>([]);
   const [isAddingNewMonev, setIsAddingNewMonev] = useState<boolean>(false);
   const [monevMonth, setMonevMonth] = useState<string>('Agustus');
-  const [monevYear, setMonevYear] = useState<string | number>(new Date().getFullYear() || 2026);
+  const [monevYear, setMonevYear] = useState<string | number>(reportingYear());
   const [monevCatatan, setMonevCatatan] = useState<string>('');
   const [monevAttachmentType, setMonevAttachmentType] = useState<'pdf' | 'drive'>('pdf');
   const [monevFile, setMonevFile] = useState<File | null>(null);
@@ -692,7 +693,7 @@ export default function AdminSimkerdaPage() {
     setIsAddingNewMonev(false);
     const currMonth = new Date().getMonth();
     setMonevMonth(MONTH_NAMES_INDONESIA[currMonth] || 'Agustus');
-    setMonevYear(String(new Date().getFullYear() || 2026));
+    setMonevYear(String(reportingYear()));
     setMonevCatatan('');
     setMonevAttachmentType('pdf');
     setMonevFile(null);
@@ -886,9 +887,9 @@ export default function AdminSimkerdaPage() {
   const [tkksdReviewTab, setTkksdReviewTab] = useState<'internal' | 'bersama' | 'rekomendasi'>('internal');
   const [draftInternalFile, setDraftInternalFile] = useState<File | null>(null);
   const [tkksdCatatanHukum, setTkksdCatatanHukum] = useState('Ditinjau dari aspek Permendagri 22/2020, klausa draft naskah telah memenuhi ketentuan legalitas.');
-  const [tkksdCatatanBapperida, setTkksdCatatanBapperida] = useState('Substansi program selaras dengan dokumen RPJMD & Prioritas Pembangunan Kota Bontang 2026.');
+  const [tkksdCatatanBapperida, setTkksdCatatanBapperida] = useState('Substansi program selaras dengan dokumen RPJMD & Prioritas Pembangunan Kota Bontang '+reportingYear()+'.');
   const [tkksdCatatanInspektorat, setTkksdCatatanInspektorat] = useState('Risiko pembiayaan dan hak kewajiban berada dalam batas wajar dan aman.');
-  const [baMeetingDate, setBaMeetingDate] = useState('2026-08-15');
+  const [baMeetingDate, setBaMeetingDate] = useState('');
   const [baMeetingLocation, setBaMeetingLocation] = useState('Ruang Rapat Bagian Pemerintahan SETDA Kota Bontang');
   const [baNotesInput, setBaNotesInput] = useState('Disepakati draf naskah KSB/PKS dengan penyesuaian hak kewajiban OPD pengampu.');
   const [baFileUploaded, setBaFileUploaded] = useState<File | null>(null);

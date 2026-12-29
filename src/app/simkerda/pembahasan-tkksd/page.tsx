@@ -1,5 +1,6 @@
 'use client';
 
+import { reportingYear } from '@/lib/dateUtils';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import Navbar from '@/components/simkerda/Navbar';
@@ -1111,7 +1112,7 @@ export default function PembahasanTkksdPage() {
     setSelectedProposal(p);
     const wf = p.tkksdWorkflow;
 
-    setBapperidaNotes(wf.bapperidaNotes || 'Substansi program selaras dengan dokumen RPJMD & Prioritas Pembangunan Kota Bontang 2026.');
+    setBapperidaNotes(wf.bapperidaNotes || 'Substansi program selaras dengan dokumen RPJMD & Prioritas Pembangunan Kota Bontang '+reportingYear()+'.');
     setInspektoratNotes(wf.inspektoratNotes || 'Risiko pembiayaan dan hak kewajiban berada dalam batas wajar dan aman.');
     setHukumNotes(wf.hukumNotes || 'Ditinjau dari aspek Permendagri 22/2020, klausa draft naskah telah memenuhi ketentuan legalitas.');
 

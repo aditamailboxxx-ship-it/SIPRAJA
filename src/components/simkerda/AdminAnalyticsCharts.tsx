@@ -1,5 +1,6 @@
 'use client';
 
+import { reportingYear } from '@/lib/dateUtils';
 import React, { useMemo, useState } from 'react';
 import { 
   BarChart3, 
@@ -228,6 +229,7 @@ export const AdminAnalyticsCharts: React.FC<AdminAnalyticsChartsProps> = ({
   }, [proposals]);
 
   // D. Monthly Trend Data Computation
+  const [trendYear,setTrendYear]=useState(reportingYear());
   const trendData = useMemo(() => {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
     const monthNamesFull = [
@@ -238,6 +240,7 @@ export const AdminAnalyticsCharts: React.FC<AdminAnalyticsChartsProps> = ({
 
     proposals.forEach((p) => {
       const dateStr = p.submittedDate || p.tanggalMulai || '';
+      if (Number(dateStr.match(/\b(?:19|20)\d{2}\b/)?.[0]) !== trendYear) return;
       let matched = false;
 
       if (dateStr) {
@@ -268,9 +271,7 @@ export const AdminAnalyticsCharts: React.FC<AdminAnalyticsChartsProps> = ({
         }
       }
 
-      if (!matched) {
-        monthlyCounts[7]++; // Fallback to August
-      }
+
     });
 
     const maxVal = Math.max(...monthlyCounts, 4);
@@ -281,7 +282,7 @@ export const AdminAnalyticsCharts: React.FC<AdminAnalyticsChartsProps> = ({
       count: monthlyCounts[idx],
       heightPercent: Math.round((monthlyCounts[idx] / maxVal) * 100),
     }));
-  }, [proposals]);
+  }, [proposals, trendYear]);
 
   return (
     <div className="space-y-6 font-sans text-white">
@@ -493,9 +494,9 @@ export const AdminAnalyticsCharts: React.FC<AdminAnalyticsChartsProps> = ({
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-amber-400" />
-                <h3 className="text-xs font-extrabold text-white uppercase tracking-wider">Tren Volume Permohonan Kerja Sama (Tahun 2026)</h3>
+                <h3 className="text-xs font-extrabold text-white uppercase tracking-wider">Tren Volume Permohonan Kerja Sama (Tahun {trendYear})</h3>
               </div>
-              <span className="text-[10px] text-slate-400 font-mono">Volume Monthly</span>
+              <select aria-label="Tahun tren permohonan" className="bg-[#071526] rounded-lg px-2 py-1 text-sm" value={trendYear} onChange={e=>setTrendYear(Number(e.target.value))}>{Array.from({length:reportingYear()-2019},(_,i)=>reportingYear()-i).map(y=><option key={y}>{y}</option>)}</select>
             </div>
 
             {proposals.length > 0 ? (
@@ -508,11 +509,11 @@ export const AdminAnalyticsCharts: React.FC<AdminAnalyticsChartsProps> = ({
                       <div 
                         key={d.month} 
                         className="flex-1 flex flex-col items-center justify-end h-full gap-1 group relative cursor-pointer"
-                        title={`${d.fullMonth} 2026: ${d.count} Permohonan Masuk`}
+                        title={`${d.fullMonth} ${trendYear}: ${d.count} Permohonan Masuk`}
                       >
                         {/* 3. FLOATING TOOLTIP ON HOVER / KLIK */}
                         <div className="absolute -top-10 opacity-0 group-hover:opacity-100 transition-all duration-200 bg-[#0A2540] text-white border border-[#D4AF37] font-bold text-[10px] px-2.5 py-1 rounded-xl shadow-2xl pointer-events-none whitespace-nowrap z-30 transform group-hover:-translate-y-1">
-                          <span className="text-[#D4AF37]">{d.fullMonth} 2026</span>: <strong>{d.count} Permohonan Masuk</strong>
+                          <span className="text-[#D4AF37]">{d.fullMonth} {trendYear}</span>: <strong>{d.count} Permohonan Masuk</strong>
                         </div>
 
                         {/* 2. PENAMPILAN LABEL ANGKA / JUMLAH DOKUMEN DI ATAS BAR */}
@@ -558,7 +559,7 @@ export const AdminAnalyticsCharts: React.FC<AdminAnalyticsChartsProps> = ({
           </div>
 
           <div className="pt-3 border-t border-white/10 text-[11px] text-slate-400 flex justify-between">
-            <span>Periode: Jan - Des 2026</span>
+            <span>Periode: Jan - Des {trendYear}</span>
             <span>Statistik Pemda Bontang</span>
           </div>
         </div>

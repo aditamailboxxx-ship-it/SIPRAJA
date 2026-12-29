@@ -125,3 +125,18 @@ Paket berisi kode, konfigurasi contoh, dependensi terkunci, skrip, SQL skema, as
 - Jalankan npm audit --omit=dev dan tinjau hasilnya sebelum publikasi. Verifikasi kembali dokumen cetak, khususnya nama dan NIP penandatangan yang sekarang dikosongkan. Lengkapi secara resmi sebelum dokumen diterbitkan.
 - Untuk pembaruan, simpan konfigurasi dan unggahan di luar Git. Uji migrasi terhadap salinan staging dan verifikasi pemulihan sebelum pergantian versi. Kembali ke commit dan cadangan yang cocok bila uji gagal.
 
+
+## Pembaruan periode LPPD dan IKK
+
+1. Untuk server yang sudah berisi data, cadangkan PostgreSQL, direktori unggahan dan konfigurasi rahasia. Uji pemulihan dan migrasi pada salinan terisolasi. Hentikan penulisan selama pembaruan. Gunakan konfigurasi server yang sudah ada.
+2. Jalankan `npm ci`, `npm run db:setup` lalu `npm run build` dan mulai ulang layanan. Setup memasang `db/06_periods.sql` setelah `05_security.sql`. Jangan membuat ulang akun admin untuk pembaruan.
+3. Migrasi mengambil tahun dari `details.tahun`, lalu dari awalan ID IKK. Jika keduanya tidak tersedia, asumsi historisnya 2026. Periksa baris tersebut sebelum migrasi. Periksa juga identitas OPD, kode IKK dan triwulan. Baris yang memiliki kombinasi tahun, triwulan, kode dan ID OPD yang sama akan menggagalkan pembuatan indeks unik. Tinjau bersama pemilik data dan perbaiki sumbernya lalu ulangi setup. Jangan menghapus baris otomatis. Kolom lama tetap disimpan.
+4. Pada database uji kosong yang sudah disiapkan, jalankan `psql -X -v ON_ERROR_STOP=1 -f tests/access.sql` dan `psql -X -v ON_ERROR_STOP=1 -f tests/periods.sql` dengan koneksi khusus pengujian. Kedua skrip memakai ROLLBACK. Jangan menjalankan skrip pengujian pada produksi.
+
+### Pergantian tahun dan penggunaan
+
+- Buka ulang halaman setelah 1 Januari pukul 00.00 WITA. Pilihan tahun bertambah otomatis. Grafik makro menampilkan lima tahun terakhir dan menyimpan nilai sebelumnya.
+- Pada menu IKK, Super Admin memilih satu tahun tujuan dan menekan **Salin Struktur IKK**. Struktur disalin dari tahun sebelumnya untuk triwulan yang tersedia. Baris tujuan yang sudah ada dilewati. Capaian, berkas, catatan dan persetujuan tidak ikut disalin. Jika struktur berubah, periksa kembali kode dan OPD sebelum pengisian.
+- Setelah verifikasi, pilih **Kunci Tahun**. IKK, nilai makro dan dokumen pada tahun itu menjadi hanya baca. Super Admin perlu memilih **Buka Kunci** sebelum koreksi. Penyalinan dan perubahan kunci tercatat dalam log audit.
+- Impor Excel per OPD dan urusan. Pilih tahun tujuan sebelum membuka berkas. Kolom Tahun yang diisi harus sesuai. Jika kolom Triwulan diisi, lengkapi setiap baris. Jika seluruhnya kosong, data berlaku untuk empat triwulan. Impor memperbarui kombinasi yang cocok. Ekspor hasil filter sebagai cadangan sebelum impor.
+- Jika penyimpanan gagal, pertahankan formulir terbuka dan coba simpan lagi setelah koneksi pulih. Cache dokumen browser masih berbasis tahun dan dapat terbaca antarlogin pada profil browser yang sama. Gunakan profil browser terpisah untuk akun berbeda.

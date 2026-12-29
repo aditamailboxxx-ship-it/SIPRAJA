@@ -6,8 +6,9 @@ INSERT INTO public.user_profiles(id,auth_user_id,email,full_name,instansi_opd)
 SET LOCAL app.allow_role_change='on';
 UPDATE public.user_profiles SET role='ADMIN_OPD' WHERE email='test3@example.invalid';
 SET LOCAL app.allow_role_change='off';
-INSERT INTO public.otda_lppd_records(id,nama,record_type,opd_pengampu)
- VALUES ('a','A','IKK','Unit A'),('b','B','IKK','Unit B');
+INSERT INTO public.otda_lppd_records(id,nama,record_type,opd_pengampu,kode,details)
+ SELECT k,k,'IKK','Unit '||k,'1.1',jsonb_build_object('tahun',2024,'triwulan','Triwulan I','param1Nama','Jumlah','param1Nilai',10,'param2Nilai',20,'capaianPercent',50,'dataDukungUrl','private','statusApip','DISETUJUI')
+ FROM (values ('A'),('B')) x(k);
 SELECT set_config('request.jwt.claims',json_build_object('sub',id)::text,true) FROM auth.users WHERE email='test1@example.invalid';
 SET LOCAL ROLE authenticated;
 INSERT INTO public.simkerda_proposals(id,created_by,applicant_institution,contact_person,phone,email,category,doc_type,submitted_date,status,opd_pengampu)
@@ -27,6 +28,12 @@ SELECT set_config('request.jwt.claims',json_build_object('sub',id)::text,true) F
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN
  IF (SELECT count(*) FROM public.otda_lppd_records)<>1 OR (SELECT count(*) FROM public.simkerda_proposals)<>1 THEN RAISE EXCEPTION 'unit'; END IF;
+ UPDATE public.otda_lppd_records SET details=details||'{"param1Nilai":12}' WHERE id='A';
+ IF NOT EXISTS(SELECT FROM public.otda_lppd_records WHERE id='A' AND pembilang=12) THEN RAISE EXCEPTION 'OPD write'; END IF;
+ BEGIN
+  UPDATE public.otda_lppd_records SET kode='2' WHERE id='A';
+  RAISE EXCEPTION USING ERRCODE='XX000',MESSAGE='OPD identity';
+ EXCEPTION WHEN raise_exception THEN NULL; END;
 END $$;
 RESET ROLE;
 UPDATE public.simkerda_proposals SET status='Perlu Revisi Administrasi';

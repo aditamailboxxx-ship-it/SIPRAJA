@@ -1,5 +1,6 @@
 'use client';
 
+import { reportingYear } from '@/lib/dateUtils';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -813,7 +814,7 @@ export default function OtdaFasilitasiPage() {
     setWalikotaNumber(
       pub?.surat_walikota?.number || 
       (req.final_document?.issuing_agency === 'PEMKOT_BONTANG' ? req.final_document.document_number : '') || 
-      `100.1.4/${Math.floor(100 + Math.random() * 900)}/PEM/${new Date().getFullYear()}`
+      `100.1.4/${Math.floor(100 + Math.random() * 900)}/PEM/${reportingYear()}`
     );
     setWalikotaDate(pub?.surat_walikota?.date || new Date().toISOString().split('T')[0]);
     if (pub?.surat_walikota?.file_url) {
@@ -830,7 +831,7 @@ export default function OtdaFasilitasiPage() {
     setGubernurNumber(
       pub?.surat_gubernur?.number || 
       (req.final_document?.issuing_agency === 'GUBERNUR_KALTIM' ? req.final_document.document_number : '') || 
-      `000.1.5/${Math.floor(100 + Math.random() * 900)}/B.POD/${new Date().getFullYear()}`
+      `000.1.5/${Math.floor(100 + Math.random() * 900)}/B.POD/${reportingYear()}`
     );
     setGubernurDate(pub?.surat_gubernur?.date || new Date().toISOString().split('T')[0]);
     if (pub?.surat_gubernur?.file_url) {
@@ -864,7 +865,7 @@ export default function OtdaFasilitasiPage() {
     setKemensetnegNumber(
       pub?.surat_kemensetneg?.number || 
       (req.final_document?.issuing_agency === 'KEMENSETNEG' ? req.final_document.document_number : '') || 
-      `B-${Math.floor(1000 + Math.random() * 9000)}/Kemensetneg/Set.KTLN/LN.01/${new Date().getFullYear()}`
+      `B-${Math.floor(1000 + Math.random() * 9000)}/Kemensetneg/Set.KTLN/LN.01/${reportingYear()}`
     );
     setKemensetnegDate(pub?.surat_kemensetneg?.date || new Date().toISOString().split('T')[0]);
     if (pub?.surat_kemensetneg?.file_url) {

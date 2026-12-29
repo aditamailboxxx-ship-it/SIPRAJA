@@ -1,5 +1,6 @@
 'use client';
 
+import { reportingYear } from '@/lib/dateUtils';
 import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -104,7 +105,7 @@ export default function DigitalMonografiPage() {
   const [isEditMode, setIsEditMode] = useState<boolean>(false);
   const [selectedKelurahanName, setSelectedKelurahanName] = useState<string>('KOTA_BONTANG');
   const [selectedSemester, setSelectedSemester] = useState<'Semester I' | 'Semester II'>('Semester I');
-  const [selectedYear, setSelectedYear] = useState<number>(2026);
+  const [selectedYear, setSelectedYear] = useState<number>(reportingYear());
 
   // Tabs for View & Edit
   const [activeMainTab, setActiveMainTab] = useState<'tab1' | 'tab2' | 'tab3' | 'tab4'>('tab1');

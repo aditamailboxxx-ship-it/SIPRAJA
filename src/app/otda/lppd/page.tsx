@@ -60,7 +60,7 @@ import { getSimkerdaSession, getCurrentUserFromSupabase, isInternalRole, isSuper
 import { SimkerdaNavbar } from '@/components/simkerda/Navbar';
 import { AppFooter } from '@/components/layout/AppFooter';
 import { DocPreviewModal } from '@/components/modal/DocPreviewModal';
-import { getAvailableYearsUntilCurrent } from '@/lib/dateUtils';
+import { getAvailableYearsUntilCurrent, reportingYear, macroWindow } from '@/lib/dateUtils';
 import { supabase } from '@/lib/db';
 import { 
   IkkRecord,
@@ -125,10 +125,14 @@ const formatNumberSafe = (val: any, fallback = '0'): string => {
   return num.toLocaleString('id-ID');
 };
 
-const macroYears = ['2022', '2023', '2024', '2025', '2026'];
+
+function recentValues(item: MacroIndicatorItem) {
+  const years = macroWindow();
+  return item.data.filter(d=>years.includes(String(d.year))).sort((a,b)=>Number(a.year)-Number(b.year));
+}
 
 function macroValue(item: MacroIndicatorItem, digits: number, unit = '') {
-  const latest = item.data[item.data.length - 1];
+  const latest = recentValues(item).at(-1);
   return latest ? latest.val.toFixed(digits) + unit : 'Belum ada data';
 }
 
@@ -301,13 +305,16 @@ export default function LppdModulePage() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
 
   // Filter States for Tab 2 (Monitoring Keterisian)
-  const [monYear, setMonYear] = useState<string>('2026');
+  const [monYear, setMonYear] = useState<string>(String(reportingYear()));
   const [monTriwulan, setMonTriwulan] = useState<string>('Triwulan IV');
   const [monKategori, setMonKategori] = useState<string>('SEMUA');
   const [selectedOpdDetail, setSelectedOpdDetail] = useState<OpdMonitoringSummary | null>(null);
 
   // Filter States for Tab 3 (Dokumen Muatan Kinerja)
-  const [docYearFilter, setDocYearFilter] = useState<number>(2026);
+  const [docYearFilter, setDocYearFilter] = useState<number>(reportingYear());
+  const [docsLoadedYear,setDocsLoadedYear]=useState<number | null>(null);
+  const [docRetry,setDocRetry]=useState(0);
+  const [recordsReady,setRecordsReady]=useState(false);
   const [performanceDocs, setPerformanceDocs] = useState<PerformanceDoc[]>(INITIAL_PERFORMANCE_DOC_STRUCTURE);
   const [selectedViewDoc, setSelectedViewDoc] = useState<PerformanceDoc | null>(null);
   const [activePdfBlobUrl, setActivePdfBlobUrl] = useState<string | null>(null);
@@ -322,13 +329,13 @@ export default function LppdModulePage() {
   const [formDocFileUrl, setFormDocFileUrl] = useState<string>('');
 
   // PENDING FORM FILTER STATES FOR TAB 4 (IKK) - EXECUTED STRICTLY ON CLICK "CARI"
-  const [formFilterTahun, setFormFilterTahun] = useState<string>('2026');
+  const [formFilterTahun, setFormFilterTahun] = useState<string>(String(reportingYear()));
   const [formFilterKategori, setFormFilterKategori] = useState<string>('SEMUA');
   const [formFilterUrusan, setFormFilterUrusan] = useState<string>('SEMUA');
   const [formFilterTriwulan, setFormFilterTriwulan] = useState<string>('SEMUA');
 
   // APPLIED FILTER STATES (USED FOR FILTERING DATA TABLE)
-  const [appliedFilterTahun, setAppliedFilterTahun] = useState<string>('2026');
+  const [appliedFilterTahun, setAppliedFilterTahun] = useState<string>(String(reportingYear()));
   const [appliedFilterKategori, setAppliedFilterKategori] = useState<string>('SEMUA');
   const [appliedFilterUrusan, setAppliedFilterUrusan] = useState<string>('SEMUA');
   const [appliedFilterTriwulan, setAppliedFilterTriwulan] = useState<string>('SEMUA');
@@ -353,7 +360,7 @@ export default function LppdModulePage() {
   const [importFileName, setImportFileName] = useState<string>('');
 
   // Dropdown Target Selections for Excel Import
-  const [importTargetTahun, setImportTargetTahun] = useState<number>(2026);
+  const [importTargetTahun, setImportTargetTahun] = useState<number>(reportingYear());
   const [importTargetKategori, setImportTargetKategori] = useState<string>(KATEGORI_DAN_URUSAN_LPPD[0].kategori_name);
   const [importTargetUrusan, setImportTargetUrusan] = useState<string>(KATEGORI_DAN_URUSAN_LPPD[0].urusan_list[0]);
 
@@ -368,7 +375,7 @@ export default function LppdModulePage() {
   const [isFormOpdDropdownOpen, setIsFormOpdDropdownOpen] = useState<boolean>(false);
 
   // Form Fields for Manual CRUD
-  const [formTahun, setFormTahun] = useState<number>(2026);
+  const [formTahun, setFormTahun] = useState<number>(reportingYear());
   const [formKategori, setFormKategori] = useState<string>(KATEGORI_DAN_URUSAN_LPPD[0].kategori_name);
   const [formUrusan, setFormUrusan] = useState<string>(KATEGORI_DAN_URUSAN_LPPD[0].urusan_list[0]);
   const [formTriwulan, setFormTriwulan] = useState<IkkRecord['triwulan']>('Triwulan IV');
@@ -425,7 +432,52 @@ export default function LppdModulePage() {
   const userRoleBadge = currentUser?.role || (isSuperAdmin ? 'SUPER_ADMIN' : 'ADMIN_OPD');
   const userSubUnitDisplay = currentUser?.instansi_opd || currentUser?.subUnit || currentUser?.institution || currentUser?.unit_kerja || (isSuperAdmin ? 'Bagian Tata Pemerintahan - SETDA Kota Bontang' : 'Nama Perangkat Daerah');
 
+  const macroYears = macroWindow();
+  const [lockedYears,setLockedYears]=useState<number[]>([]);
+  const [periodBusy,setPeriodBusy]=useState(false);
+  const [periodReady,setPeriodReady]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const selectedPeriod = Number(formFilterTahun) || 0;
+  const locked = (year:number) => lockedYears.includes(year);
+
+  async function refreshPeriods() {
+    try {
+      const response=await fetch('/api/lppd/periods',{cache:'no-store'});
+      const data=await response.json();
+      if(!response.ok || !Array.isArray(data.locked)) throw new Error();
+      setLockedYears(data.locked);
+      setPeriodReady(true);
+    } catch {
+      setPeriodReady(false);
+    }
+  }
+
+  async function changePeriod(action:'copy'|'lock'|'unlock') {
+    const year=selectedPeriod;
+    const message=action==='copy'
+      ? 'Salin struktur IKK '+(year-1)+' ke '+year+'? Nilai, berkas, catatan dan hasil reviu tidak disalin. Baris yang sudah ada tetap utuh.'
+      : (action==='lock'?'Kunci':'Buka kunci')+' laporan '+year+' untuk semua OPD?';
+    if(periodBusy || !window.confirm(message)) return;
+    setPeriodBusy(true);
+    try {
+      const response=await fetch('/api/lppd/periods',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,year})});
+      const data=await response.json();
+      if(!response.ok) throw new Error(data.error);
+      setLockedYears(data.locked);
+      if(action==='copy'){
+        await loadLppdRecords();
+        setAppliedFilterTahun(String(year));
+        setIsIkkFilterApplied(true);
+        showToast(data.copied ? data.copied+' baris IKK disalin ke '+year+'.' : 'Tidak ada struktur baru. Periksa tahun sumber dan data tujuan.');
+      } else showToast('Tahun '+year+(action==='lock'?' dikunci.':' dibuka.'));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Perubahan gagal. Silakan coba lagi.');
+      await refreshPeriods();
+    } finally {setPeriodBusy(false);}
+  }
+
   const canUserEditIkk = (item: IkkRecord) => {
+    if (!recordsReady || !periodReady || locked(item.tahun)) return false;
     if (isSuperAdmin) return true; // Super Admin has full edit rights across all OPDs
     if (!currentUser) return false;
 
@@ -665,18 +717,23 @@ export default function LppdModulePage() {
     setFormMacroTrend(item.trend);
   };
 
-  const handleSaveMacroEdit = (e: React.FormEvent) => {
+  const handleSaveMacroEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isSuperAdmin) {
       showToast('⚠️ Akses Ditolak: Hanya Super Admin yang berwenang memperbarui Indikator Makro.');
       return;
     }
     if (!editingMacro) return;
+    if (!periodReady || !recordsReady) return showToast('Muat ulang data sebelum menyimpan.');
 
-    const updatedData = macroYears.map(year => ({
-      year,
-      val: Number(formMacroValues[year])
-    }));
+    // Nilai tahun lama dan tahun terkunci tetap disimpan, kolom kosong tidak menjadi nol.
+    const updatedData = [
+      ...editingMacro.data.filter(d=>!macroYears.includes(String(d.year)) || locked(Number(d.year))),
+      ...macroYears.flatMap(year=>{
+        const val=formMacroValues[year];
+        return !locked(Number(year)) && typeof val==='number' && Number.isFinite(val) ? [{year,val}] : [];
+      })
+    ].sort((a,b)=>Number(a.year)-Number(b.year));
 
     const updatedMacro = {
       ...macroIndicators,
@@ -687,12 +744,20 @@ export default function LppdModulePage() {
       }
     };
 
+    if (saving) return;
+    setSaving(true);
+    const result=await saveMacroIndicatorsToSupabase(updatedMacro);
+    setSaving(false);
+    if(!result.success) return showToast('Gagal menyimpan. '+result.error+' Coba lagi.');
     setMacroIndicators(updatedMacro);
-    localStorage.setItem('otda_lppd_macro_db', JSON.stringify(updatedMacro));
-    saveMacroIndicatorsToSupabase(updatedMacro).catch(() => {});
-    showToast(`✅ Data ${editingMacro.title} Berhasil Diperbarui ke Supabase!`);
+    cacheData('otda_lppd_macro_db',updatedMacro);
+    showToast('Indikator makro berhasil disimpan.');
     setEditingMacro(null);
   };
+
+  function cacheData(key:string,value:unknown) {
+    try { localStorage.setItem(key,JSON.stringify(value)); } catch { /* Data tetap tersedia di server. */ }
+  }
 
   // Dedicated loader for LPPD records with instant state & localStorage synchronization
   const loadLppdRecords = async () => {
@@ -700,13 +765,15 @@ export default function LppdModulePage() {
       const { ikk, macro } = await fetchLppdDataFromSupabase();
       const normalized = ikk.map(normalizeIkkOpd);
       setIkkList(normalized);
-      localStorage.setItem('otda_lppd_ikk_db', JSON.stringify(normalized));
+      setRecordsReady(true);
+      cacheData('otda_lppd_ikk_db', normalized);
       if (macro) {
         setMacroIndicators(macro);
-        localStorage.setItem('otda_lppd_macro_db', JSON.stringify(macro));
+        cacheData('otda_lppd_macro_db', macro);
       }
     } catch (err) {
-      console.error('Error loading LPPD records:', err);
+      setRecordsReady(false);
+      showToast('Data LPPD gagal dimuat. Muat ulang halaman sebelum melanjutkan.');
     }
   };
 
@@ -744,13 +811,14 @@ export default function LppdModulePage() {
         }
       }
 
-      // Load from Supabase
+      await refreshPeriods();
       await loadLppdRecords();
     }
 
     initAuth();
 
     const handleSync = () => {
+      void refreshPeriods();
       loadLppdRecords();
     };
     window.addEventListener('otda_lppd_synced', handleSync);
@@ -841,7 +909,7 @@ export default function LppdModulePage() {
       const remoteData = await fetchPerformanceDocsFromSupabase(docYearFilter);
       if (remoteData && remoteData.length > 0 && isMounted) {
         setPerformanceDocs(remoteData);
-        localStorage.setItem(storageKey, JSON.stringify(remoteData));
+        cacheData(storageKey, remoteData);
         return;
       }
 
@@ -851,18 +919,14 @@ export default function LppdModulePage() {
       }
     };
 
-    loadDocs();
+    setDocsLoadedYear(null);
+    setPerformanceDocs([]);
+    loadDocs().then(()=>{if(isMounted) setDocsLoadedYear(docYearFilter);})
+      .catch(()=>{if(isMounted) showToast('Dokumen gagal dimuat. Silakan coba lagi.');});
     return () => {
       isMounted = false;
     };
-  }, [docYearFilter]);
-
-  const saveDocsState = (newDocs: PerformanceDoc[]) => {
-    setPerformanceDocs(newDocs);
-    const storageKey = `otda_lppd_docs_${docYearFilter}`;
-    localStorage.setItem(storageKey, JSON.stringify(newDocs));
-    savePerformanceDocsToSupabase(docYearFilter, newDocs).catch(() => {});
-  };
+  }, [docYearFilter,docRetry]);
 
   const handleOpenDocModal = (doc: PerformanceDoc) => {
     if (!isSuperAdmin) {
@@ -878,14 +942,14 @@ export default function LppdModulePage() {
     setIsDocModalOpen(true);
   };
 
-  const handleSaveDocModal = (e: React.FormEvent) => {
+  const handleSaveDocModal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isSuperAdmin) {
       showToast('⚠️ Akses Ditolak: Hanya Super Admin yang berwenang mengedit dan mengunggah Dokumen Muatan Kinerja.');
       setIsDocModalOpen(false);
       return;
     }
-    if (!editingDoc) return;
+    if (!editingDoc || docsLoadedYear!==docYearFilter) return;
 
     const hasFile = Boolean(formDocFileName && formDocFileName.trim() !== '');
     const updatedDocs = performanceDocs.map(item => {
@@ -905,7 +969,14 @@ export default function LppdModulePage() {
       return item;
     });
 
-    saveDocsState(updatedDocs);
+    if(saving) return;
+    if(!periodReady || locked(docYearFilter)) return showToast('Tahun dikunci atau status belum tersedia.');
+    setSaving(true);
+    const result=await savePerformanceDocsToSupabase(docYearFilter,updatedDocs);
+    setSaving(false);
+    if(!result.success) return showToast('Dokumen gagal disimpan. '+result.error+' Coba lagi.');
+    setPerformanceDocs(updatedDocs);
+    cacheData('otda_lppd_docs_'+docYearFilter,updatedDocs);
     showToast(`✅ Berkas ${formDocNama} berhasil diperbarui!`);
     setIsDocModalOpen(false);
   };
@@ -915,15 +986,6 @@ export default function LppdModulePage() {
     setFormDocFileSize('');
     setFormDocFileUrl('');
     showToast('🗑️ Berkas lampiran berhasil dilepas. Klik Simpan untuk menerapkan.');
-  };
-
-  const saveToStorage = (updatedList: IkkRecord[]) => {
-    const normalized = updatedList.map(normalizeIkkOpd);
-    setIkkList(normalized);
-    localStorage.setItem('otda_lppd_ikk_db', JSON.stringify(normalized));
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('otda_lppd_synced'));
-    }
   };
 
   const showToast = (msg: string) => {
@@ -970,6 +1032,20 @@ export default function LppdModulePage() {
   }, [ikkList, appliedFilterTahun, appliedFilterKategori, appliedFilterUrusan, appliedFilterTriwulan, isIkkFilterApplied]);
 
   // 📌 DYNAMIC & REAL-TIME AGGREGATION COMPUTATION FOR MONITORING TAB 2
+  function exportIkk() {
+    const rows=filteredIkkList.map(r=>{
+      const empty=r.statusApip==='BELUM ISI DATA';
+      return {Tahun:r.tahun,Triwulan:r.triwulan,OPD:r.opdPengampu,'Kategori Urusan':r.kategoriUrusan,
+        Urusan:r.urusan,'No IKK':r.noIkk,IKK:r.namaIkk,'Definisi Parameter Pembilang':r.param1Nama,
+        'Nilai Pembilang':empty?'':r.param1Nilai,'Definisi Parameter Penyebut':r.param2Nama,
+        'Nilai Penyebut':empty?'':r.param2Nilai,Capaian:empty?'':r.capaianPercent,Satuan:r.satuan,
+        Permasalahan:r.permasalahan,'Status Reviu APIP':r.statusApip};
+    });
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'IKK');
+    XLSX.writeFile(wb,'IKK-'+appliedFilterTahun+'.xlsx');
+  }
+
   const filteredIkkForMonitoring = useMemo(() => {
     return ikkList.filter((item) => {
       if (monYear !== 'SEMUA' && item.tahun.toString() !== monYear) return false;
@@ -1125,12 +1201,12 @@ export default function LppdModulePage() {
 
   // Reset Filter & Clear Table Matrix
   const handleResetFilter = () => {
-    setFormFilterTahun('2026');
+    setFormFilterTahun(String(reportingYear()));
     setFormFilterKategori('SEMUA');
     setFormFilterUrusan('SEMUA');
     setFormFilterTriwulan('SEMUA');
 
-    setAppliedFilterTahun('2026');
+    setAppliedFilterTahun(String(reportingYear()));
     setAppliedFilterKategori('SEMUA');
     setAppliedFilterUrusan('SEMUA');
     setAppliedFilterTriwulan('SEMUA');
@@ -1186,6 +1262,11 @@ export default function LppdModulePage() {
         }
 
         // Validate Header Keys
+        if(rawJson.some(row=>Object.entries(row).some(([k,v])=>k.trim().toLowerCase()==='tahun' && v!=='' && Number(v)!==importTargetTahun))){
+          setImportParsedRows([]);
+          setImportHeaderStatus('INVALID');
+          return showToast('Tahun di Excel berbeda dari tahun tujuan. Periksa berkas.');
+        }
         const firstRow = rawJson[0];
         const keys = Object.keys(firstRow).map(k => k.trim().toLowerCase());
         const isValidHeader = keys.some(k => k.includes('no ikk') || k.includes('ikk'));
@@ -1216,7 +1297,8 @@ export default function LppdModulePage() {
           const statusApipRaw = cleanExcelText(row['Status Reviu APIP'] || row['Status Review APIP'] || row['statusApip'] || 'DRAFT').toUpperCase();
 
           let statusApip: IkkRecord['statusApip'] = 'DRAFT';
-          if (statusApipRaw.includes('SETUJU') || statusApipRaw.includes('APPROVED')) statusApip = 'DISETUJUI';
+          if (statusApipRaw==='BELUM ISI DATA') statusApip='BELUM ISI DATA';
+          else if (statusApipRaw.includes('SETUJU') || statusApipRaw.includes('APPROVED')) statusApip = 'DISETUJUI';
           else if (statusApipRaw.includes('DALAM')) statusApip = 'DALAM REVIEW';
           else if (statusApipRaw.includes('AJUKAN')) statusApip = 'DIAJUKAN REVIEW';
           else if (statusApipRaw.includes('KEMBALI')) statusApip = 'DIKEMBALIKAN';
@@ -1263,13 +1345,14 @@ export default function LppdModulePage() {
     reader.readAsBinaryString(file);
   };
 
-  // Save Excel Parsed Rows with Guaranteed Complete Replication across all 4 Triwulans
+  // Impor hanya triwulan yang disebutkan, atau empat triwulan untuk templat tanpa periode.
   const handleProcessImport = async () => {
     if (importParsedRows.length === 0 || importHeaderStatus !== 'VALID') {
       alert('Tidak ada data IKK valid untuk diimpor!');
       return;
     }
 
+    if(!periodReady || locked(importTargetTahun)) return showToast('Tahun tujuan dikunci atau belum tersedia.');
     setIsImporting(true);
 
     try {
@@ -1306,23 +1389,30 @@ export default function LppdModulePage() {
       const chosenOpdName = targetOpdObj ? targetOpdObj.name : importTargetOpd;
       const chosenOpdId = targetOpdObj ? targetOpdObj.id : undefined;
 
-      // 3. Guarantee that ALL distinct IKKs (e.g. all 5 IKKs) are completely generated in ALL 4 Triwulans without exception!
+      if (hasExplicitPerTw && explicitRowMap.size!==importParsedRows.length)
+        return showToast('Periksa triwulan kosong atau kode IKK ganda pada triwulan yang sama.');
+      if (!hasExplicitPerTw && distinctIkkMap.size!==importParsedRows.length)
+        return showToast('Kode IKK ganda. Lengkapi kolom Triwulan.');
+      if (importParsedRows.some(row=>row.tahun!==importTargetTahun))
+        return showToast('Pilih ulang Excel untuk tahun tujuan.');
       const replicatedRecords: IkkRecord[] = [];
       distinctIkkMap.forEach((masterRec, cleanNo) => {
         triwulanList.forEach((tw) => {
           const explicitKey = `${cleanNo}__${tw}`;
           const hasExplicit = explicitRowMap.has(explicitKey);
+          if (hasExplicitPerTw && !hasExplicit) return;
           const sourceRow = hasExplicit ? explicitRowMap.get(explicitKey)! : masterRec;
 
           const cleanOpdTag = (chosenOpdId || (importTargetOpd || '')).replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
           const cleanNoTag = cleanNo.replace(/[^a-zA-Z0-9._-]/g, '_');
           const deterministicId = `ikk-${importTargetTahun}-${tw.replace(/\s+/g, '')}-${cleanNoTag}-${cleanOpdTag}`;
 
-          // If excel specifically had triwulan columns and this triwulan didn't have an explicit entry, seed with 0, else use source values
-          const p1Val = hasExplicit ? sourceRow.param1Nilai : (hasExplicitPerTw ? 0 : sourceRow.param1Nilai);
-          const p2Val = sourceRow.param2Nilai > 0 ? sourceRow.param2Nilai : (masterRec.param2Nilai > 0 ? masterRec.param2Nilai : 0);
-          const capVal = computeSafeCapaian(p1Val, p2Val, hasExplicit ? sourceRow.capaianPercent : (hasExplicitPerTw ? 0 : sourceRow.capaianPercent));
-          const stApip = hasExplicit ? sourceRow.statusApip : (hasExplicitPerTw ? 'DRAFT' : sourceRow.statusApip);
+          const p1Val = sourceRow.param1Nilai;
+          const p2Val = sourceRow.param2Nilai;
+          const capVal = computeSafeCapaian(p1Val,p2Val,sourceRow.capaianPercent);
+          const stApip = sourceRow.statusApip;
+          const previous = ikkList.find(r=>r.tahun===importTargetTahun && r.triwulan===tw &&
+            r.noIkk.trim().toLowerCase()===cleanNo && r.opdPengampu===chosenOpdName);
 
           replicatedRecords.push(normalizeIkkOpd({
             ...sourceRow,
@@ -1339,8 +1429,8 @@ export default function LppdModulePage() {
             param2Nilai: p2Val,
             capaianPercent: capVal,
             satuan: masterRec.satuan || '%',
-            dataDukung: sourceRow.dataDukung,
-            dataDukungUrl: sourceRow.dataDukungUrl,
+            dataDukung: previous?.dataDukung || sourceRow.dataDukung,
+            dataDukungUrl: previous?.dataDukungUrl || sourceRow.dataDukungUrl,
             permasalahan: sourceRow.permasalahan,
             statusApip: stApip,
             opdPengampu: chosenOpdName,
@@ -1350,38 +1440,6 @@ export default function LppdModulePage() {
         });
       });
 
-      // 4. UPSERT STRATEGY (Update or Insert) BASED ON UNIQUE COMPOSITE KEY:
-      // [Tahun + Periode_Triwulan + Kode_IKK + OPD_Pengampu]
-      const newRecordMap = new Map<string, IkkRecord>();
-      replicatedRecords.forEach((rec) => {
-        const normTw = normalizeTriwulan(rec.triwulan);
-        const key = `${rec.tahun}-${normTw}-${rec.noIkk.trim().toLowerCase()}-${(rec.opdPengampu || '').trim().toLowerCase()}`;
-        newRecordMap.set(key, rec);
-      });
-
-      // Update existing records if key matches, else retain existing record
-      const existingKeysProcessed = new Set<string>();
-      const updatedList = ikkList.map((existing) => {
-        const normTw = normalizeTriwulan(existing.triwulan);
-        const key = `${existing.tahun}-${normTw}-${existing.noIkk.trim().toLowerCase()}-${(existing.opdPengampu || '').trim().toLowerCase()}`;
-        if (newRecordMap.has(key)) {
-          existingKeysProcessed.add(key);
-          return newRecordMap.get(key)!;
-        }
-        return {
-          ...existing,
-          triwulan: normTw
-        };
-      });
-
-      // Append new records that did not exist previously
-      newRecordMap.forEach((rec, key) => {
-        if (!existingKeysProcessed.has(key)) {
-          updatedList.unshift(rec);
-        }
-      });
-
-      // 5. Send batch to Supabase FIRST and await result
       const result = await batchUpsertIkkRecordsToSupabase(replicatedRecords);
 
       if (!result.success) {
@@ -1390,11 +1448,13 @@ export default function LppdModulePage() {
       }
 
       // Update local state and localStorage ONLY after successful Supabase batch upsert
-      saveToStorage(updatedList);
+      setIsIkkFilterApplied(true);
+      setFormFilterTahun(String(importTargetTahun));
+      setAppliedFilterTahun(String(importTargetTahun));
       await loadLppdRecords();
 
       showToast(
-        `✨ Berhasil mengimpor ${distinctIkkMap.size} Indikator IKK dan melengkapkannya ke seluruh 4 Periode Triwulan (TW 1 - TW 4) untuk OPD ${importTargetOpd} (Total ${replicatedRecords.length} Data Lengkap)!`
+        `✨ Berhasil mengimpor ${distinctIkkMap.size} Indikator IKK untuk OPD ${importTargetOpd} (Total ${replicatedRecords.length} Data Lengkap)!`
       );
       setIsImportModalOpen(false);
       setImportParsedRows([]);
@@ -1414,7 +1474,7 @@ export default function LppdModulePage() {
       return;
     }
     setEditingIkk(null);
-    setFormTahun(2026);
+    setFormTahun(selectedPeriod);
     const defaultCat = KATEGORI_DAN_URUSAN_LPPD[0].kategori_name;
     const defaultUrusan = KATEGORI_DAN_URUSAN_LPPD[0].urusan_list[0];
     setFormKategori(defaultCat);
@@ -1468,6 +1528,8 @@ export default function LppdModulePage() {
   // Submit Form CRUD
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(saving) return;
+    if(!periodReady || locked(formTahun)) return showToast('Tahun dikunci atau status belum tersedia.');
     if (!editingIkk && !isSuperAdmin) {
       showToast('⚠️ Akses Ditolak: Hanya Super Admin yang berwenang menambah Data IKK baru.');
       setIsModalOpen(false);
@@ -1485,6 +1547,8 @@ export default function LppdModulePage() {
       return;
     }
 
+    setSaving(true);
+    try {
     const calculatedPercent = computeSafeCapaian(formParam1Nilai, formParam2Nilai);
     const todayStr = new Date().toISOString().split('T')[0];
 
@@ -1515,7 +1579,7 @@ export default function LppdModulePage() {
       // Pastikan statusApip untuk non-superadmin (ADMIN_OPD) mempertahankan status yang ada dan tidak ter-reset
       const preservedStatusApip = isSuperAdmin 
         ? formStatusApip 
-        : (editingIkk.statusApip || formStatusApip || 'DRAFT');
+        : (editingIkk.statusApip==='BELUM ISI DATA' ? 'DRAFT' : editingIkk.statusApip || 'DRAFT');
 
       const updatedRec: IkkRecord = normalizeIkkOpd({
         ...editingIkk,
@@ -1540,22 +1604,8 @@ export default function LppdModulePage() {
         diperbarui: todayStr
       });
 
-      // 1. Optimistic Update (instant UI feedback)
-      const updated = ikkList.map(item => item.id === editingIkk.id ? updatedRec : item);
-      saveToStorage(updated);
-      
-      // 2. Persist to Supabase
-      const res = await saveIkkRecordToSupabase(updatedRec);
-
-      // 3. Await fresh reload before closing modal
-      await loadLppdRecords();
-
-      // 4. Toast notification
-      if (!res.success) {
-        showToast(`⚠️ Gagal simpan ke database: ${res.error || 'Kesalahan server'}`);
-      } else {
-        showToast(`✅ Data Capaian IKK ${formNoIkk} Berhasil Diperbarui!`);
-      }
+      const res = await saveIkkRecordToSupabase(updatedRec,true);
+      if(!res.success) return showToast('Gagal menyimpan. '+res.error+' Coba lagi.');
     } else {
       const newRec: IkkRecord = normalizeIkkOpd({
         id: `ikk-${Date.now()}`,
@@ -1580,39 +1630,25 @@ export default function LppdModulePage() {
         diperbarui: todayStr
       });
 
-      // 1. Optimistic Update (instant UI feedback)
-      saveToStorage([newRec, ...ikkList]);
-
-      // 2. Persist to Supabase
-      const res = await saveIkkRecordToSupabase(newRec);
-
-      // 3. Await fresh reload before closing modal
-      await loadLppdRecords();
-
-      // 4. Toast notification
-      if (!res.success) {
-        showToast(`⚠️ Gagal simpan ke database: ${res.error || 'Kesalahan server'}`);
-      } else {
-        showToast(`✨ Data IKK Baru ${newRec.noIkk} Berhasil Ditambahkan!`);
-      }
+      const res = await saveIkkRecordToSupabase(newRec,false);
+      if(!res.success) return showToast('Gagal menyimpan. '+res.error+' Coba lagi.');
     }
-
+    showToast('Data IKK berhasil disimpan.');
     setFormSelectedFile(null);
     setIsModalOpen(false);
+    await loadLppdRecords();
+    } catch {showToast('Penyimpanan gagal. Periksa koneksi dan coba lagi.');}
+    finally {setSaving(false);}
   };
 
-  // Delete IKK (SUPER ADMIN ONLY)
   const handleDeleteIkk = async (id: string) => {
     if (!isSuperAdmin) {
       showToast('⚠️ Akses Ditolak: Hanya Super Admin yang berwenang menghapus Data IKK.');
       setDeleteConfirmId(null);
       return;
     }
-    const updated = ikkList.filter(i => i.id !== id);
-    saveToStorage(updated);
-    setDeleteConfirmId(null);
-
     const res = await deleteIkkRecordFromSupabase(id);
+    if(res.success) setDeleteConfirmId(null);
     await loadLppdRecords();
 
     if (!res.success) {
@@ -1648,8 +1684,7 @@ export default function LppdModulePage() {
       
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed top-20 right-6 z-50 bg-[#D4AF37] text-[#0A2540] font-extrabold text-xs px-5 py-3.5 rounded-2xl shadow-2xl border-2 border-amber-300 animate-fadeIn flex items-center gap-2">
-          <CheckCircle2 className="w-5 h-5 text-[#0A2540]" />
+        <div role="status" className="fixed top-20 right-6 z-[9999] bg-[#D4AF37] text-[#0A2540] font-extrabold text-xs px-5 py-3.5 rounded-2xl shadow-2xl border-2 border-amber-300 animate-fadeIn flex items-center gap-2">
           <span>{toastMsg}</span>
         </div>
       )}
@@ -1775,7 +1810,7 @@ export default function LppdModulePage() {
                 <span className="text-[10px] font-mono uppercase tracking-wider text-[#D4AF37] font-bold">Laporan Penyelenggaraan Pemerintahan Daerah</span>
                 <h1 className="text-2xl font-extrabold text-white">Dashboard LPPD Kota Bontang</h1>
                 <p className="text-xs text-slate-300">
-                  Monitoring Capaian Indikator Makro dan Kinerja Penyelenggaraan Pemerintahan Daerah Kota Bontang (2022 - 2026)
+                  Monitoring Capaian Indikator Makro dan Kinerja Penyelenggaraan Pemerintahan Daerah Kota Bontang ({macroYears[0]}–{macroYears[4]})
                 </p>
               </div>
 
@@ -1808,7 +1843,7 @@ export default function LppdModulePage() {
 
                   <div className="h-44 w-full pt-2">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={macroIndicators.ipm.data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <BarChart data={recentValues(macroIndicators.ipm)} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
                         <XAxis dataKey="year" stroke="#94a3b8" tick={{ fontSize: 10 }} />
                         <YAxis domain={[75, 90]} stroke="#94a3b8" tick={{ fontSize: 10 }} />
@@ -1845,7 +1880,7 @@ export default function LppdModulePage() {
 
                   <div className="h-44 w-full pt-2">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={macroIndicators.miskin.data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <BarChart data={recentValues(macroIndicators.miskin)} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
                         <XAxis dataKey="year" stroke="#94a3b8" tick={{ fontSize: 10 }} />
                         <YAxis domain={[0, 6]} stroke="#94a3b8" tick={{ fontSize: 10 }} />
@@ -1882,7 +1917,7 @@ export default function LppdModulePage() {
 
                   <div className="h-44 w-full pt-2">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={macroIndicators.tpt.data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <BarChart data={recentValues(macroIndicators.tpt)} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
                         <XAxis dataKey="year" stroke="#94a3b8" tick={{ fontSize: 10 }} />
                         <YAxis domain={[0, 10]} stroke="#94a3b8" tick={{ fontSize: 10 }} />
@@ -1919,7 +1954,7 @@ export default function LppdModulePage() {
 
                   <div className="h-44 w-full pt-2">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={macroIndicators.ekonomi.data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <BarChart data={recentValues(macroIndicators.ekonomi)} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
                         <XAxis dataKey="year" stroke="#94a3b8" tick={{ fontSize: 10 }} />
                         <YAxis domain={[0, 6]} stroke="#94a3b8" tick={{ fontSize: 10 }} />
@@ -1956,7 +1991,7 @@ export default function LppdModulePage() {
 
                   <div className="h-44 w-full pt-2">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={macroIndicators.pdrb.data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <BarChart data={recentValues(macroIndicators.pdrb)} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
                         <XAxis dataKey="year" stroke="#94a3b8" tick={{ fontSize: 10 }} />
                         <YAxis domain={[50, 80]} stroke="#94a3b8" tick={{ fontSize: 10 }} />
@@ -1993,7 +2028,7 @@ export default function LppdModulePage() {
 
                   <div className="h-44 w-full pt-2">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={macroIndicators.gini.data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <BarChart data={recentValues(macroIndicators.gini)} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
                         <XAxis dataKey="year" stroke="#94a3b8" tick={{ fontSize: 10 }} />
                         <YAxis domain={[0, 0.5]} stroke="#94a3b8" tick={{ fontSize: 10 }} />
@@ -2403,7 +2438,7 @@ export default function LppdModulePage() {
                   {isSuperAdmin && (
                     <span className="text-[11px] font-bold text-amber-300 bg-amber-500/10 px-3 py-1.5 rounded-xl border border-amber-500/30 flex items-center gap-1.5">
                       <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                      Mode Super Admin: Berwenang Edit & Unggah Dokumen
+                      {docsLoadedYear!==docYearFilter ? <button onClick={()=>setDocRetry(n=>n+1)}>Muat ulang dokumen</button> : locked(docYearFilter) ? 'Tahun dikunci · hanya baca' : 'Mode Super Admin: Berwenang Edit & Unggah Dokumen'}
                     </span>
                   )}
                 </div>
@@ -2478,7 +2513,7 @@ export default function LppdModulePage() {
                                 {isSuperAdmin && (
                                   <button
                                     type="button"
-                                    onClick={() => handleOpenDocModal(doc)}
+                                    disabled={!periodReady || locked(docYearFilter) || docsLoadedYear!==docYearFilter} onClick={() => handleOpenDocModal(doc)}
                                     className="px-3 py-1.5 bg-[#D4AF37] hover:bg-amber-400 text-[#0A2540] font-black text-[11px] rounded-xl shadow-md inline-flex items-center gap-1.5 cursor-pointer transition-all hover:scale-105"
                                     title="Edit & Unggah Berkas Dokumen (Khusus Super Admin)"
                                   >
@@ -2550,7 +2585,7 @@ export default function LppdModulePage() {
                   {/* Tombol "Impor Data IKK via Excel" HANYA untuk Super Admin */}
                   {isSuperAdmin && (
                     <button
-                      onClick={() => setIsImportModalOpen(true)}
+                      disabled={!recordsReady || !selectedPeriod || !periodReady || locked(selectedPeriod)} onClick={() => {setImportTargetTahun(selectedPeriod);setIsImportModalOpen(true)}}
                       className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-2xl shadow-xl flex items-center gap-2 cursor-pointer transition-all hover:scale-105"
                     >
                       <FileSpreadsheet className="w-4 h-4 text-white" />
@@ -2561,7 +2596,7 @@ export default function LppdModulePage() {
                   {/* Tombol "+ Tambah Data IKK" HANYA untuk Super Admin */}
                   {isSuperAdmin && (
                     <button
-                      onClick={handleOpenCreateModal}
+                      disabled={!recordsReady || !selectedPeriod || !periodReady || locked(selectedPeriod)} onClick={handleOpenCreateModal}
                       className="px-4 py-2.5 bg-gradient-to-r from-[#D4AF37] via-amber-400 to-[#D4AF37] text-[#0A2540] font-black text-xs rounded-2xl shadow-xl flex items-center gap-2 cursor-pointer transition-all hover:scale-105"
                     >
                       <Plus className="w-4 h-4 text-[#0A2540]" />
@@ -2580,6 +2615,22 @@ export default function LppdModulePage() {
                   )}
                 </div>
               </div>
+
+              <section className="flex flex-wrap gap-3 items-center rounded-2xl bg-[#0A2540] border border-white/10 p-4 text-sm text-white">
+                <div className="mr-auto">
+                  <strong>Tahun laporan {selectedPeriod || 'semua'}</strong>
+                  <span className="ml-3 text-amber-300">{!selectedPeriod?'Pilih satu tahun':!periodReady?'Status belum tersedia':locked(selectedPeriod)?'Dikunci · hanya baca':'Terbuka'}</span>
+                  <p className="mt-1 text-xs text-slate-300">Pilih tahun laporan pada filter untuk mengatur periode IKK, dokumen, dan nilai makro.</p>
+                </div>
+                {!periodReady && <button onClick={refreshPeriods}>Coba lagi</button>}
+                {isSuperAdmin && !!selectedPeriod && periodReady && <>
+                  {!locked(selectedPeriod) && selectedPeriod>2020 &&
+                    <button className="rounded-xl border border-white/30 px-4 py-2" disabled={periodBusy} onClick={()=>changePeriod('copy')}>Salin Struktur IKK {selectedPeriod-1} → {selectedPeriod}</button>}
+                  <button className="rounded-xl bg-[#FFB800] text-slate-950 font-bold px-4 py-2" disabled={periodBusy} onClick={()=>changePeriod(locked(selectedPeriod)?'unlock':'lock')}>
+                    {locked(selectedPeriod)?'Buka Kunci':'Kunci Tahun'} {selectedPeriod}
+                  </button>
+                </>}
+              </section>
 
               {/* PANEL FILTER CASCADING & TABEL MATRIX GRID IKK */}
               <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
@@ -2687,6 +2738,7 @@ export default function LppdModulePage() {
                     <span className="text-xs font-extrabold text-white">
                       Daftar Matrix Grid IKK Outcome Kinerja Kemendagri ({filteredIkkList.length} Item)
                     </span>
+                    <button disabled={!filteredIkkList.length} className="text-sm text-amber-300 disabled:opacity-40" onClick={exportIkk}>Ekspor Excel</button>
                   </div>
 
                   <div className="overflow-x-auto">
@@ -2934,7 +2986,7 @@ export default function LppdModulePage() {
                   <label className="block text-[11px] font-bold text-slate-300 mb-1">Tahun Target</label>
                   <select
                     value={importTargetTahun ?? ""}
-                    onChange={(e) => setImportTargetTahun(Number(e.target.value))}
+                    onChange={(e) => {setImportTargetTahun(Number(e.target.value));setImportParsedRows([]);}}
                     className="w-full bg-[#0A2540] border border-white/20 rounded-xl px-3 py-2 text-xs text-white font-bold"
                   >
                     {getAvailableYearsUntilCurrent(2020).map((year) => (
@@ -3351,7 +3403,7 @@ export default function LppdModulePage() {
                     <div>
                       <label className="block text-xs font-bold text-slate-300 mb-1">Tahun Laporan</label>
                       <select
-                        value={formTahun ?? ""}
+                        disabled={Boolean(editingIkk)} value={formTahun ?? ""}
                         onChange={(e) => setFormTahun(Number(e.target.value))}
                         className="w-full bg-[#071526] border border-white/20 rounded-xl px-3 py-2 text-xs text-white font-bold"
                       >
@@ -3713,7 +3765,7 @@ export default function LppdModulePage() {
                   Batal
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={saving}
                   className="px-5 py-2.5 bg-gradient-to-r from-[#D4AF37] via-amber-400 to-[#D4AF37] text-[#0A2540] font-black text-xs rounded-xl shadow-lg cursor-pointer transition-all hover:scale-105"
                 >
                   {isSuperAdmin ? (editingIkk ? 'Simpan Perubahan' : 'Tambah Data IKK') : 'Simpan Data Capaian IKK'}
@@ -3795,10 +3847,10 @@ export default function LppdModulePage() {
                       <input
                         type="number"
                         step="any"
-                        value={formMacroValues[yr] ?? ''}
+                        disabled={locked(Number(yr)) || !periodReady} value={formMacroValues[yr] ?? ''}
                         onChange={(e) => setFormMacroValues({ ...formMacroValues, [yr]: e.target.value === '' ? '' : Number(e.target.value) })}
                         className="w-full bg-[#0A2540] border border-white/20 focus:border-[#D4AF37] rounded-xl p-2 text-xs text-white font-mono font-bold text-center"
-                        required
+
                       />
                     </div>
                   ))}
@@ -3812,7 +3864,7 @@ export default function LppdModulePage() {
                   value={formMacroTrend ?? ""}
                   onChange={(e) => setFormMacroTrend(e.target.value)}
                   className="w-full bg-[#071526] border border-white/20 focus:border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white font-bold"
-                  placeholder="Misal: (Menurun), (Membaik), (Meningkat), (Pemerataan Baik), (2026)"
+                  placeholder="Misal: (Menurun), (Membaik), (Meningkat), (Pemerataan Baik), (Tahunan)"
                   required
                 />
               </div>
@@ -3826,7 +3878,7 @@ export default function LppdModulePage() {
                   Batal
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={saving}
                   className="px-5 py-2.5 bg-gradient-to-r from-[#D4AF37] via-amber-400 to-[#D4AF37] text-[#0A2540] font-black text-xs rounded-xl shadow-lg cursor-pointer transition-all hover:scale-105"
                 >
                   Simpan Perubahan
@@ -4004,7 +4056,7 @@ export default function LppdModulePage() {
                   Batal
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={saving}
                   className="px-5 py-2.5 bg-gradient-to-r from-[#D4AF37] via-amber-400 to-[#D4AF37] text-[#0A2540] font-black text-xs rounded-xl shadow-lg cursor-pointer transition-all hover:scale-105 flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4 text-[#0A2540]" />
