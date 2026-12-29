@@ -1,6 +1,6 @@
 # SIPRAJA Kota Bontang
 
-Sistem Informasi Pemerintahan dan Kerja Sama. Repositori privat untuk serah terima kode ke Diskominfo.
+Sistem Informasi Pemerintahan dan Kerja Sama.
 
 **Mulai dari [panduan instalasi Diskominfo](PANDUAN-INSTALASI-DISKOMINFO.md).**
 
