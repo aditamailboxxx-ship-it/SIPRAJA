@@ -32,6 +32,7 @@ export default function RegisterPage() {
   const [callbackUrl, setCallbackUrl] = useState<string | null>(null);
   // Mode lokal/intranet tanpa internet: set NEXT_PUBLIC_DISABLE_CAPTCHA=true di .env.local
   const captchaDisabled = process.env.NEXT_PUBLIC_DISABLE_CAPTCHA === 'true';
+  const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const [captchaToken, setCaptchaToken] = useState<string | null>(captchaDisabled ? 'captcha-dinonaktifkan-mode-lokal' : null);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -157,6 +158,10 @@ export default function RegisterPage() {
       setErrorMsg('Pendaftaran gagal. Periksa koneksi Anda dan coba lagi.');
       setCooldownSeconds(3);
     } finally {
+      if (!captchaDisabled) {
+        setCaptchaToken(null);
+        setCaptchaAttempt(n => n + 1);
+      }
       locked.current = false;
       setIsSubmitting(false);
     }
@@ -366,8 +371,12 @@ export default function RegisterPage() {
                       {isPasswordMatch && <small className="text-emerald-700">Kata sandi cocok.</small>}
                       {!captchaDisabled && (
                         <Turnstile
+                          key={captchaAttempt}
                           siteKey={process.env.NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY || ''}
-                          onSuccess={token => { setCaptchaToken(token); setErrorMsg(null); }}
+                          onSuccess={token => {
+                            setCaptchaToken(token);
+                            setErrorMsg(msg => msg === 'Silakan selesaikan verifikasi CAPTCHA terlebih dahulu.' ? null : msg);
+                          }}
                           onError={() => setCaptchaToken(null)}
                           onExpire={() => setCaptchaToken(null)}
                           options={{ theme: 'light', size: 'flexible' }}

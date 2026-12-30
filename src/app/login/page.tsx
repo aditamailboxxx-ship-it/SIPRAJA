@@ -37,6 +37,7 @@ export default function LoginPage() {
   const [callbackUrl, setCallbackUrl] = useState<string | null>(null);
   // Mode lokal/intranet tanpa internet: set NEXT_PUBLIC_DISABLE_CAPTCHA=true di .env.local
   const captchaDisabled = process.env.NEXT_PUBLIC_DISABLE_CAPTCHA === 'true';
+  const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const [captchaToken, setCaptchaToken] = useState<string | null>(captchaDisabled ? 'captcha-dinonaktifkan-mode-lokal' : null);
 
   useEffect(() => {
@@ -74,6 +75,10 @@ export default function LoginPage() {
     setIsSubmitting(false);
 
     if (!result.success) {
+      if (!captchaDisabled) {
+        setCaptchaToken(null);
+        setCaptchaAttempt(n => n + 1);
+      }
       setErrorMsg(result.error || 'Email, NIP, atau kata sandi yang Anda masukkan salah.');
       setCooldownSeconds(3); // 3 seconds anti brute-force cooldown
       return;
@@ -307,10 +312,11 @@ export default function LoginPage() {
             {!captchaDisabled && (
             <div className="flex justify-center my-4">
               <Turnstile
+                key={captchaAttempt}
                 siteKey={process.env.NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY || ''}
                 onSuccess={(token) => {
                   setCaptchaToken(token);
-                  setErrorMsg(null);
+                  setErrorMsg(msg => msg === 'Silakan selesaikan verifikasi CAPTCHA terlebih dahulu.' ? null : msg);
                 }}
                 onError={() => {
                   setCaptchaToken(null);

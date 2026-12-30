@@ -43,6 +43,7 @@ next-env.d.ts
 # lokal
 storage-data/
 !.env.example
+!.env.development.example
 
 # Artefak privat dan cadangan
 *.log

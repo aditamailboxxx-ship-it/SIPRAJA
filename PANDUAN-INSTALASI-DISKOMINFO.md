@@ -140,3 +140,11 @@ Paket berisi kode, konfigurasi contoh, dependensi terkunci, skrip, SQL skema, as
 - Setelah verifikasi, pilih **Kunci Tahun**. IKK, nilai makro dan dokumen pada tahun itu menjadi hanya baca. Super Admin perlu memilih **Buka Kunci** sebelum koreksi. Penyalinan dan perubahan kunci tercatat dalam log audit.
 - Impor Excel per OPD dan urusan. Pilih tahun tujuan sebelum membuka berkas. Kolom Tahun yang diisi harus sesuai. Jika kolom Triwulan diisi, lengkapi setiap baris. Jika seluruhnya kosong, data berlaku untuk empat triwulan. Impor memperbarui kombinasi yang cocok. Ekspor hasil filter sebagai cadangan sebelum impor.
 - Jika penyimpanan gagal, pertahankan formulir terbuka dan coba simpan lagi setelah koneksi pulih. Cache dokumen browser masih berbasis tahun dan dapat terbaca antarlogin pada profil browser yang sama. Gunakan profil browser terpisah untuk akun berbeda.
+
+### Uji Turnstile di localhost
+
+Untuk pengembangan dengan internet, salin `.env.development.example` menjadi `.env.development.local` di root proyek dan jalankan ulang `npm run dev`. Pengaturan ini lebih diutamakan daripada `.env.local` saat pengembangan. Biarkan file tersebut di komputer pengembang. Hapus pengaturan uji sebelum mencoba kunci asli di mode pengembangan.
+
+Kunci uji publik Cloudflare selalu meloloskan verifikasi dan tidak melindungi dari bot. Periksa widget pada login manual dan langkah Keamanan Akun saat mendaftar. Jalankan `node tests/turnstile.mjs` untuk memeriksa simulasi verifikasi sukses, gagal, dan penolakan konfigurasi uji di produksi.
+
+Produksi memerlukan kunci asli untuk hostname server, konfigurasi publik sebelum build, dan secret di server. Jangan memasang kunci uji di server. Lihat [panduan pengujian Cloudflare](https://developers.cloudflare.com/turnstile/troubleshooting/testing/).

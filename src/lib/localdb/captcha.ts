@@ -6,11 +6,16 @@ import { AuthFault } from './auth';
  * Untuk mode lokal tanpa internet, biarkan kosong dan set NEXT_PUBLIC_DISABLE_CAPTCHA=true.
  */
 export async function verifyCaptcha(token: unknown, ip: string): Promise<void> {
-  const secret = process.env.TURNSTILE_SECRET_KEY;
-  if (process.env.NODE_ENV === 'production' && (!secret?.trim() || process.env.NEXT_PUBLIC_DISABLE_CAPTCHA === 'true' || !process.env.NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY?.trim())) {
+  const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
+  const siteKey = process.env.NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY?.trim();
+  const disabled = process.env.NEXT_PUBLIC_DISABLE_CAPTCHA === 'true';
+  const production = process.env.NODE_ENV === 'production';
+  if (!production && disabled && !secret) return;
+  // Cloudflare menyediakan kunci uji publik untuk skenario sukses, gagal, dan token terpakai.
+  const testKey = /^[123]x0+(?:AA|AB|BB|FF)$/;
+  if (!secret || !siteKey || disabled || (production && (testKey.test(secret) || testKey.test(siteKey)))) {
     throw new AuthFault('Konfigurasi CAPTCHA server belum lengkap.', 503);
   }
-  if (!secret) return;
   if (typeof token !== 'string' || token.length < 10) {
     throw new AuthFault('Verifikasi CAPTCHA diperlukan.', 400);
   }
