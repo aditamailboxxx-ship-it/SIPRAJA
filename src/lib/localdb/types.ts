@@ -77,6 +77,7 @@ export interface AuthSession {
 }
 
 export interface AuthApiError {
+  retryAfter?: number;
   message: string;
   status: number;
   name?: string;

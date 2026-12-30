@@ -4,6 +4,7 @@ import {
   AuthFault,
   buildSession,
   getUserById,
+  limitAuthRequests,
   shouldRenew,
   signInWithPassword,
   signUp,
@@ -27,7 +28,7 @@ function fail(e: unknown) {
   const err = toAuthApiError(e);
   return NextResponse.json(
     { data: { user: null, session: null }, error: err },
-    { status: err.status >= 500 ? 500 : 200, headers: NO_STORE }
+    { status: err.status, headers: { ...NO_STORE, ...(err.retryAfter ? { 'Retry-After': String(err.retryAfter) } : {}) } }
   );
 }
 
@@ -84,7 +85,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
     return ok({ data: { user: null, session: null }, error: { message: 'Permintaan ditolak.', status: 403 } }, { status: 403 });
   }
   try {
-    const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+    const ip = clientKey(req);
+    if (action === 'signin' || action === 'signup') {
+      if (ip === 'invalid') throw new AuthFault('Konfigurasi proxy login tidak valid.', 503);
+      await limitAuthRequests(ip, action);
+    }
+    const body = (await req.json().catch(() => null) ?? {}) as Record<string, any>;
 
     if (action === 'signout') {
       const res = ok({ error: null });
@@ -93,15 +99,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
     }
 
     if (action === 'signin') {
-      await verifyCaptcha(body.captchaToken, clientKey(req));
-      const r = await signInWithPassword(body.email, body.password, clientKey(req));
+      await verifyCaptcha(body.captchaToken, ip);
+      const r = await signInWithPassword(body.email, body.password);
       const res = ok({ data: { user: r.user, session: buildSession(r.user, 'cookie-session', r.expiresAt) }, error: null });
       res.cookies.set(SESSION_COOKIE, r.token, sessionCookieOptions());
       return res;
     }
 
     if (action === 'signup') {
-      await verifyCaptcha(body.captchaToken, clientKey(req));
+      await verifyCaptcha(body.captchaToken, ip);
       const r = await signUp(body.email, body.password, body.data);
       const res = ok({ data: { user: r.user, session: buildSession(r.user, 'cookie-session', r.expiresAt) }, error: null });
       res.cookies.set(SESSION_COOKIE, r.token, sessionCookieOptions());

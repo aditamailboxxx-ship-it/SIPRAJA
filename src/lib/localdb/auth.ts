@@ -20,31 +20,46 @@ const getDummyHash = () => (dummyHash ??= bcrypt.hashSync('tidak-dipakai', BCRYP
 
 export class AuthFault extends Error {
   status: number;
-  constructor(message: string, status = 400) {
+  constructor(message: string, status = 400, readonly retryAfter?: number) {
     super(message);
     this.status = status;
   }
 }
 
 export const toAuthApiError = (e: unknown): AuthApiError => {
-  if (e instanceof AuthFault) return { message: e.message, status: e.status, name: 'AuthApiError' };
+  if (e instanceof AuthFault) return { message: e.message, status: e.status, name: 'AuthApiError', retryAfter: e.retryAfter };
   console.error('[auth] error:', (e as Error)?.message);
   return { message: 'Terjadi kesalahan pada layanan autentikasi.', status: 500, name: 'AuthUnknownError' };
 };
 
-// Reservasi atomik sebelum bcrypt, berlaku lintas proses.
-async function checkRate(key: string) {
+// Batas tetap lintas proses. Permintaan yang ditolak tidak memperpanjang jendela.
+async function reserveAttempt(key: string, limit: number) {
   const digest = createHash('sha256').update(key).digest('hex');
-  const count = await withOwnerContext(async c => {
-    await c.query('DELETE FROM auth.login_limits WHERE until_at <= now()');
+  const entry = await withOwnerContext(async c => {
+    await c.query(`DELETE FROM auth.login_limits WHERE until_at <= now() AND id IN (
+      SELECT id FROM auth.login_limits WHERE until_at <= now() LIMIT 100 FOR UPDATE SKIP LOCKED
+    )`);
     const result = await c.query(
-      "INSERT INTO auth.login_limits AS l (id, tries, until_at) VALUES ($1,1,now()+interval '10 minutes') ON CONFLICT(id) DO UPDATE SET tries=least(l.tries+1,9) RETURNING tries",
-      [digest]
+      `INSERT INTO auth.login_limits AS l (id, tries, until_at)
+       VALUES ($1,1,now()+interval '10 minutes')
+       ON CONFLICT(id) DO UPDATE SET
+         tries=CASE WHEN l.until_at<=now() THEN 1 ELSE least(l.tries+1,$2::int+1) END,
+         until_at=CASE WHEN l.until_at<=now() THEN excluded.until_at ELSE l.until_at END
+       RETURNING tries, until_at::text AS expiry,
+         greatest(1,ceil(extract(epoch FROM until_at-now())))::int AS wait_seconds`,
+      [digest,limit]
     );
-    return result.rows[0].tries;
+    return result.rows[0];
   });
-  if (count > 8) throw new AuthFault('Terlalu banyak percobaan login. Coba lagi dalam 10 menit.',429);
-  return digest;
+  if (entry.tries > limit) {
+    throw new AuthFault('Terlalu banyak percobaan. Tunggu sebelum mencoba lagi.', 429, entry.wait_seconds);
+  }
+  return { digest, expiry: entry.expiry, tries: entry.tries };
+}
+
+export async function limitAuthRequests(ip: string, action: 'signin' | 'signup') {
+  // Tanpa proxy tepercaya, jangan mengunci seluruh pengguna dalam satu kuota IP.
+  if (ip !== 'local') await reserveAttempt(action + ':ip:' + ip, 30);
 }
 
 // --- util --------------------------------------------------------------------
@@ -129,13 +144,10 @@ export async function getUserById(id: string): Promise<AuthUser | null> {
 
 export async function signInWithPassword(
   email: unknown,
-  password: unknown,
-  clientKey: string
+  password: unknown
 ): Promise<{ user: AuthUser; token: string; expiresAt: number }> {
   const e = typeof email === 'string' ? email.trim().toLowerCase() : '';
-  const key = `${clientKey}|${e}`;
-  const digest = await checkRate(key);
-  if (!e || typeof password !== 'string' || !password) {
+  if (!e || e.length > 254 || typeof password !== 'string' || !password) {
     throw new AuthFault('Email dan kata sandi wajib diisi.', 400);
   }
 
@@ -152,19 +164,19 @@ export async function signInWithPassword(
     return r.rows.length === 1 ? r.rows[0] : undefined;
   });
 
+  // Email, NIP dan username akun yang sama berbagi batas, terlepas dari IP.
+  const attempt = await reserveAttempt(row ? 'user:' + row.id : 'identity:' + e, 8);
   const hash = row?.encrypted_password || getDummyHash();
   const ok = await bcrypt.compare(password, hash);
-  if (!row || !row.encrypted_password || !ok) {
-    throw new AuthFault('Invalid login credentials', 400);
+  if (!row || !row.encrypted_password || !ok || (row.banned_until && new Date(row.banned_until) > new Date())) {
+    throw new AuthFault('Email/NIP atau kata sandi tidak valid.', 401);
   }
-  if (row.banned_until && new Date(row.banned_until) > new Date()) {
-    throw new AuthFault('Akun ini dinonaktifkan.', 403);
-  }
-  await withOwnerContext(c => c.query('DELETE FROM auth.login_limits WHERE id=$1', [digest]));
-
-  await withOwnerContext((c) =>
-    c.query('UPDATE auth.users SET last_sign_in_at = NOW() WHERE id = $1', [row.id])
-  );
+  await withOwnerContext(async c => {
+    // Jangan hapus percobaan yang lebih baru saat verifikasi berlangsung.
+    await c.query('DELETE FROM auth.login_limits WHERE id=$1 AND until_at=$2 AND tries=$3',
+      [attempt.digest, attempt.expiry, attempt.tries]);
+    await c.query('UPDATE auth.users SET last_sign_in_at = NOW() WHERE id = $1', [row.id]);
+  });
   const user = toUser({ ...row, last_sign_in_at: new Date() });
   const { token, expiresAt } = await signSessionToken(user);
   return { user, token, expiresAt };

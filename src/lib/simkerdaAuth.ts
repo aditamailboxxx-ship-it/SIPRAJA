@@ -31,6 +31,7 @@ export interface SimkerdaUser {
 }
 
 export interface AuthResponse {
+  retryAfter?: number;
   success: boolean;
   error?: string;
   user?: SimkerdaUser;
@@ -244,7 +245,7 @@ export async function loginWithSupabase(
     });
 
     if (authError || !authData.user) {
-      return { success: false, error: authError?.message || 'Email/NIP atau kata sandi tidak valid.' };
+      return { success: false, retryAfter: authError?.retryAfter, error: authError?.message || 'Email/NIP atau kata sandi tidak valid.' };
     }
 
     const authUser = authData.user;
@@ -318,7 +319,7 @@ export async function registerWithSupabase(payload: RegisterPayload): Promise<Au
     });
 
     if (authError || !authData.user) {
-      return { success: false, error: authError?.message || 'Gagal mendaftarkan akun ke Supabase Auth.' };
+      return { success: false, retryAfter: authError?.retryAfter, error: authError?.message || 'Gagal mendaftarkan akun.' };
     }
 
     const uid = authData.user.id;

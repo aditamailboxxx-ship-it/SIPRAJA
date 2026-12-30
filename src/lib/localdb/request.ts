@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { SESSION_COOKIE, getSessionTtlSeconds, isCookieSecure } from './config';
 import { claimsFromPayload, verifySessionToken, type SessionTokenPayload } from './session';
 import type { DbClaims } from './pool';
@@ -39,8 +40,15 @@ export function sessionCookieOptions(maxAge = getSessionTtlSeconds()) {
 
 /** IP klien (untuk pembatas percobaan login). */
 export function clientKey(req: Request): string {
-  const xf = req.headers.get('x-forwarded-for');
-  return (xf ? xf.split(',')[0].trim() : req.headers.get('x-real-ip')) || 'local';
+  if (process.env.TRUST_PROXY_IP !== 'true') return 'local';
+  // Proxy terakhir wajib menimpa header dengan satu IP yang sudah diverifikasi.
+  const ip = req.headers.get('x-forwarded-for')?.trim() || '';
+  if (isIP(ip) === 4) return ip;
+  if (isIP(ip) === 6 && !ip.includes('%')) {
+    const canonical = new URL('http://[' + ip + ']').hostname.slice(1,-1);
+    return canonical;
+  }
+  return 'invalid';
 }
 
 /**

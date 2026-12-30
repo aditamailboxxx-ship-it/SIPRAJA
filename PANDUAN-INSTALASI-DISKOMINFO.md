@@ -95,6 +95,16 @@ location / {
 
 Teruskan juga /api dan /storage ke Node. Jangan cache respons privat di proxy. Hindari pencatatan token URL di log. Sesuaikan batas unggah proxy dengan modul. Batasi port internal Node dan PostgreSQL dari internet.
 
+### Pengamanan login sandi dan Turnstile
+
+- Gunakan tabel `auth.login_limits` dari `db/05_security.sql`. Instalasi yang sudah memakai migrasi 05 dan 06 tidak memerlukan migrasi baru. Jalankan server dev Diskominfo dengan build produksi dan HTTPS.
+- Isi `APP_URL` dengan origin HTTPS server yang digunakan, tanpa path. Daftarkan hostname yang sama pada widget Cloudflare. Server memeriksa nilai `hostname` dari Siteverify untuk login sandi dan pendaftaran manual. Setiap perpindahan domain memerlukan penyesuaian APP_URL, hostname Cloudflare, dan kunci bila berubah. Kunci publik harus tersedia saat build. Kunci privat hanya di server.
+- Aktifkan `TRUST_PROXY_IP=true` di environment layanan **hanya sesudah** port Node dibatasi ke proxy tepercaya dan proxy terakhir selalu menimpa `X-Forwarded-For` dengan satu IP klien yang benar. Contoh Nginx di atas mengasumsikan Nginx menerima koneksi klien langsung. Jika ada CDN atau penyeimbang beban di depannya, validasi sumber IP pada proxy terlebih dahulu. Jangan meneruskan header mentah dari pengguna. Setelah mengubah konfigurasi, mulai ulang layanan.
+- Jika opsi tersebut kosong atau false, aplikasi mengabaikan header IP dan hanya menerapkan batas akun. Jika true, header IP kosong, berantai atau tidak valid akan ditolak dengan HTTP 503. Uji konfigurasi ini sebelum membuka akses. Terapkan juga batas permintaan di proxy.
+- Login sandi menerima hingga 8 percobaan per akun dalam jendela 10 menit sejak percobaan pertama setelah CAPTCHA valid. Email, NIP dan username akun yang sama berbagi penghitung. Login sukses mereset penghitung akun bila tidak ada percobaan yang lebih baru. Dengan proxy tepercaya, batas tambahan adalah 30 permintaan per IP per 10 menit untuk masing-masing endpoint login sandi dan pendaftaran manual, termasuk permintaan sukses dan CAPTCHA gagal. Sesuaikan kapasitas proxy untuk kantor dengan IP bersama.
+- Saat batas terlampaui, server mengirim HTTP 429 dan `Retry-After` dalam detik. Penolakan tidak memperpanjang waktu tunggu. Login Google menggunakan alur tersendiri.
+- Uji simulasi hostname dengan `node tests/turnstile.mjs`. Uji konkurensi `node tests/login-limits.mjs` hanya untuk klaster PostgreSQL sementara kosong di loopback, database `sipraja_limits_test` setelah pemasangan skema 00–06, dengan `SIPRAJA_TEST_PORT` di rentang 49152–65535 dan kredensial pengujian sementara PostgreSQL. Skrip mengisi data sintetis. Jangan menjalankannya di klaster operasional.
+
 ## 5. Uji penerimaan sebelum dibuka untuk umum
 
 - [ ] Halaman utama, /register, /login dan /portal tampil melalui HTTPS. Login dan logout berfungsi.

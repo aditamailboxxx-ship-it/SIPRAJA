@@ -13,10 +13,23 @@ export async function verifyCaptcha(token: unknown, ip: string): Promise<void> {
   if (!production && disabled && !secret) return;
   // Cloudflare menyediakan kunci uji publik untuk skenario sukses, gagal, dan token terpakai.
   const testKey = /^[123]x0+(?:AA|AB|BB|FF)$/;
-  if (!secret || !siteKey || disabled || (production && (testKey.test(secret) || testKey.test(siteKey)))) {
+  const testing = !production && testKey.test(secret ?? '') && testKey.test(siteKey ?? '');
+  if (!secret || !siteKey || disabled || (!testing && (testKey.test(secret) || testKey.test(siteKey)))) {
     throw new AuthFault('Konfigurasi CAPTCHA server belum lengkap.', 503);
   }
-  if (typeof token !== 'string' || token.length < 10) {
+  // Gunakan origin yang dikonfigurasi operator, bukan header dari permintaan.
+  let expectedHostname: string | undefined;
+  if (!testing) {
+    try {
+      const url = new URL(process.env.APP_URL ?? '');
+      if (url.protocol !== 'https:' || url.username || url.password ||
+          url.pathname !== '/' || url.search || url.hash) throw new Error();
+      expectedHostname = url.hostname;
+    } catch {
+      throw new AuthFault('Konfigurasi APP_URL untuk CAPTCHA tidak valid.', 503);
+    }
+  }
+  if (typeof token !== 'string' || token.length < 10 || token.length > 2048) {
     throw new AuthFault('Verifikasi CAPTCHA diperlukan.', 400);
   }
   try {
@@ -27,8 +40,12 @@ export async function verifyCaptcha(token: unknown, ip: string): Promise<void> {
       body,
       signal: AbortSignal.timeout(8000),
     });
-    const json = (await res.json()) as { success?: boolean };
-    if (!json.success) throw new AuthFault('Verifikasi CAPTCHA gagal. Muat ulang halaman lalu coba lagi.', 400);
+    if (!res.ok) throw new Error();
+    const json = (await res.json()) as { success?: boolean; hostname?: string };
+    if (json.success !== true || (expectedHostname &&
+        (typeof json.hostname !== 'string' || json.hostname.toLowerCase() !== expectedHostname))) {
+      throw new AuthFault('Verifikasi CAPTCHA gagal. Muat ulang halaman lalu coba lagi.', 400);
+    }
   } catch (e) {
     if (e instanceof AuthFault) throw e;
     throw new AuthFault('Server tidak dapat memverifikasi CAPTCHA (periksa koneksi internet server).', 503);

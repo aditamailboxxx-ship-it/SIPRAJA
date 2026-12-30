@@ -149,7 +149,7 @@ export default function RegisterPage() {
       });
       if (!result.success) {
         setErrorMsg(result.error || 'Pendaftaran gagal. Silakan coba lagi.');
-        setCooldownSeconds(3);
+        setCooldownSeconds(result.retryAfter ?? 3);
         return;
       }
       if (result.user) setSimkerdaSession(result.user);

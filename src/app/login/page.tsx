@@ -80,7 +80,7 @@ export default function LoginPage() {
         setCaptchaAttempt(n => n + 1);
       }
       setErrorMsg(result.error || 'Email, NIP, atau kata sandi yang Anda masukkan salah.');
-      setCooldownSeconds(3); // 3 seconds anti brute-force cooldown
+      setCooldownSeconds(result.retryAfter ?? 3);
       return;
     }
 
